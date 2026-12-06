@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import { rand, randRange, randomDirectionInto } from '../core/rng.js';
+
+export const SEASONS = [
+  { key: 'spring', label: 'Spring', sun: 0xffffff, tint: new THREE.Color(0xffffff), foliage: new THREE.Color(0x3e7d35), growth: 1.0 },
+  { key: 'summer', label: 'Summer', sun: 0xfff2c8, tint: new THREE.Color(0xfff6d8), foliage: new THREE.Color(0x437d2e), growth: 0.9 },
+  { key: 'autumn', label: 'Autumn', sun: 0xffcf9a, tint: new THREE.Color(0xffe0bb), foliage: new THREE.Color(0xb06a28), growth: 0.85 },
+  { key: 'winter', label: 'Winter', sun: 0xd8e6ff, tint: new THREE.Color(0xdfeaff), foliage: new THREE.Color(0x4d6a58), growth: 0.5 },
+];
+export const WEATHER = {
+  sunny: { label: 'Sunny', sunInt: 2.1, ambInt: 0.6, rain: 0, bg: 0x0a1024, wind: 0.15, cloudOp: 0.42, cloudCol: 0xffffff },
+  rainy: { label: 'Rainy', sunInt: 1.0, ambInt: 0.45, rain: 800, bg: 0x080c16, wind: 0.5, cloudOp: 0.78, cloudCol: 0x9fb0c4 },
+  storm: { label: 'Stormy', sunInt: 0.7, ambInt: 0.34, rain: 1400, bg: 0x05070d, wind: 1.0, cloudOp: 0.95, cloudCol: 0x5d6b82 },
+};
+const seasonWeights = [
+  { sunny: 0.55, rainy: 0.32, storm: 0.13 }, // spring
+  { sunny: 0.68, rainy: 0.14, storm: 0.18 }, // summer
+  { sunny: 0.40, rainy: 0.40, storm: 0.20 }, // autumn
+  { sunny: 0.34, rainy: 0.24, storm: 0.42 }, // winter
+];
+
+// Simulation only: advances weather/season state in fixed steps and animates
+// the rain streaks. Applying the state to lights/materials is sky.update().
+export function createWeather(scene, maxRadius) {
+  const state = {
+    season: 0,
+    currentSeason: SEASONS[0],
+    seasonT: 0,
+    seasonLength: 55,
+    state: 'sunny',
+    stateT: 22,
+    flash: 0,
+    sunInt: WEATHER.sunny.sunInt,
+    ambInt: WEATHER.sunny.ambInt,
+    wind: WEATHER.sunny.wind,
+    cloudOp: WEATHER.sunny.cloudOp,
+    bg: new THREE.Color(WEATHER.sunny.bg),
+    targetBg: new THREE.Color(WEATHER.sunny.bg),
+    cloudCol: new THREE.Color(WEATHER.sunny.cloudCol),
+    targetCloudCol: new THREE.Color(WEATHER.sunny.cloudCol),
+  };
+
+  // Rain: short radial streaks falling inward toward the globe.
+  const RAIN_COUNT = 1400;
+  const RAIN_LEN = 0.035;
+  const rainDir = new Float32Array(RAIN_COUNT * 3);
+  const rainR = new Float32Array(RAIN_COUNT);
+  const rainPos = new Float32Array(RAIN_COUNT * 6);
+  const rainGeo = new THREE.BufferGeometry();
+  const _rainVec = new THREE.Vector3();
+  const floorR = maxRadius + 0.02;
+
+  function resetDrop(i, rMin, rMax) {
+    randomDirectionInto(_rainVec);
+    rainDir[i * 3] = _rainVec.x; rainDir[i * 3 + 1] = _rainVec.y; rainDir[i * 3 + 2] = _rainVec.z;
+    rainR[i] = randRange(rMin, rMax);
+  }
+  function writeDrop(i) {
+    const i3 = i * 3, i6 = i * 6;
+    const x = rainDir[i3], y = rainDir[i3 + 1], z = rainDir[i3 + 2];
+    const r = rainR[i];
+    rainPos[i6] = x * r; rainPos[i6 + 1] = y * r; rainPos[i6 + 2] = z * r;
+    rainPos[i6 + 3] = x * (r + RAIN_LEN);
+    rainPos[i6 + 4] = y * (r + RAIN_LEN);
+    rainPos[i6 + 5] = z * (r + RAIN_LEN);
+  }
+  for (let i = 0; i < RAIN_COUNT; i++) { resetDrop(i, 1.05, 2.4); writeDrop(i); }
+  rainGeo.setAttribute('position', new THREE.Float32BufferAttribute(rainPos, 3));
+  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({
+    color: 0x9fc4ff, transparent: true, opacity: 0.5, depthWrite: false,
+  }));
+  rain.visible = false;
+  rain.frustumCulled = false;
+  scene.add(rain);
+
+  function pickWeather() {
+    const w = seasonWeights[state.season];
+    const r = rand();
+    if (r < w.sunny) return 'sunny';
+    if (r < w.sunny + w.rainy) return 'rainy';
+    return 'storm';
+  }
+  function applyWeather(next) {
+    state.state = next;
+    state.stateT = randRange(16, 34);
+    state.targetBg.setHex(WEATHER[next].bg);
+    state.targetCloudCol.setHex(WEATHER[next].cloudCol);
+    rain.visible = next !== 'sunny';
+    rain.material.opacity = next === 'storm' ? 0.85 : 0.65;
+  }
+
+  function update(dt) {
+    state.seasonT += dt;
+    if (state.seasonT >= state.seasonLength) {
+      state.seasonT = 0;
+      state.season = (state.season + 1) % SEASONS.length;
+      state.currentSeason = SEASONS[state.season];
+    }
+    state.stateT -= dt;
+    if (state.stateT <= 0) applyWeather(pickWeather());
+
+    const tgt = WEATHER[state.state];
+    const k = 1 - Math.exp(-dt * 0.9);
+    state.sunInt += (tgt.sunInt - state.sunInt) * k;
+    state.ambInt += (tgt.ambInt - state.ambInt) * k;
+    state.wind += (tgt.wind - state.wind) * k;
+    state.cloudOp += (tgt.cloudOp - state.cloudOp) * k;
+    state.bg.lerp(state.targetBg, k);
+    state.cloudCol.lerp(state.targetCloudCol, k);
+
+    if (state.state === 'storm' && state.flash <= 0 && rand() < dt * 0.35) state.flash = 0.12;
+    if (state.flash > 0) state.flash = Math.max(0, state.flash - dt);
+
+    if (rain.visible) {
+      const fall = (state.state === 'storm' ? 0.6 : 0.35) * dt;
+      const shown = Math.min(RAIN_COUNT, Math.floor(tgt.rain));
+      for (let i = 0; i < shown; i++) {
+        rainR[i] -= fall;
+        if (rainR[i] < floorR) resetDrop(i, 1.9, 2.5);
+        writeDrop(i);
+      }
+      rainGeo.attributes.position.needsUpdate = true;
+      rainGeo.setDrawRange(0, shown * 2);
+    }
+  }
+
+  return { state, update };
+}

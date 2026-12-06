@@ -32,10 +32,24 @@ Then open <http://localhost:8000>. Three.js is loaded from a CDN via an import m
 - The per-frame simulation reuses scratch vectors/quaternions (no per-person allocation), terrain elevation is sampled once per query with dot-product island culling (verified identical to brute force), and the value-noise hash is integer-based instead of `Math.sin`.
 - World generation is fully seeded/deterministic; the HUD updates in place at 4 Hz instead of rebuilding DOM.
 
+## Architecture
+
+The game is plain ES modules (no build step), split by system so each can grow independently:
+
+- `src/main.js` — bootstrap and the loop only: fixed 60 Hz simulation steps with interpolated rendering, plus pointer input.
+- `src/core/` — seeded RNG, integer-hash noise, shared scratch objects, and a spherical spatial hash (linked-list buckets, zero-allocation rebuilds) used for radius queries such as gathering.
+- `src/world/` — terrain (exact noise for generation, plus a bilinear elevation heightfield sampled from the globe mesh for all runtime queries), sky/lighting/stars/clouds/atmosphere with a slowly orbiting sun, instanced nature with shader wind-sway, and structures/boats.
+- `src/sim/` — weather/seasons and rain, the tribe (resources, tech tree, gathering, population), people as struct-of-arrays state rendered as instanced bodies with swinging arms/legs, and ambient birds.
+- `src/render/` — engine/camera/controls and an adaptive quality manager (frame-time driven pixel-ratio/shadow steps).
+- `src/ui/` — HUD built once and updated in place.
+- `AGENTS.md` pins the engine version (three@0.180.0, WebGL2, no build step) and architecture rules for future development.
+
+Measured in a headless browser: **47 draw calls, ~202k triangles, 27 geometries** for the whole scene including the shadow pass.
+
 ## Files
 
 - `index.html` — page shell, HUD panel, import map.
-- `main.js` — globe, terrain, instanced props and people, tribe simulation, tech tree, weather, clouds, and atmosphere.
+- `src/` — the game modules (see Architecture above); `src/main.js` is the entry point.
 
 ## Not built yet
 
