@@ -82,6 +82,20 @@
       font-size: 12px; color: #b9d2ea; padding: 10px 14px; pointer-events: none; line-height: 1.5;
     }
     #hint .key { color: #fff; font-weight: 600; }
+    #sound {
+      display: inline-block; margin-top: 8px; padding: 4px 10px;
+      font: inherit; font-size: 11px; letter-spacing: 0.04em;
+      color: var(--text); background: rgba(160, 195, 255, 0.12);
+      border: 1px solid rgba(160, 195, 255, 0.28); border-radius: 8px;
+      pointer-events: auto; cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    #sound:hover { background: rgba(160, 195, 255, 0.22); }
+    #sound:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    #sound[aria-pressed="true"] {
+      color: #eaffea; border-color: rgba(159, 232, 168, 0.5);
+      background: rgba(159, 232, 168, 0.16);
+    }
 
     #loading {
       position: fixed; inset: 0; z-index: 50;
@@ -140,6 +154,7 @@
     <span class="key">Click the ground</span> to send the tribe to search a place.
     <span class="key">Click a tech</span> to steer research toward it.
     <span class="key">Zoom out</span> to orbit, then click anywhere on the planet to drop back down there.
+    <button id="sound" type="button" aria-pressed="false">Thunder off</button>
   </div>
 
   <noscript>

@@ -11,6 +11,7 @@ import { createWeather, SEASONS } from './sim/weather.js';
 import { createPeople } from './sim/people.js';
 import { createTribe } from './sim/tribe.js';
 import { createBirds } from './sim/birds.js';
+import { createThunder } from './audio/thunder.js';
 import { createHud } from './ui/hud.js';
 
 // Bootstrap only: build systems, then run a decoupled loop — simulation in
@@ -56,6 +57,16 @@ structures.setSearchMarker(LARGE_ISLANDS[0].c);
 
 const hud = createHud({ tribe, weather: weather.state, people });
 hud.render();
+
+// ---------- Sound: thunder stays off until the player asks for it ----------
+const thunder = createThunder();
+const soundBtn = document.getElementById('sound');
+soundBtn.addEventListener('click', () => {
+  // This click is the user gesture that lets the audio context start.
+  const on = thunder.toggle();
+  soundBtn.textContent = on ? 'Thunder on' : 'Thunder off';
+  soundBtn.setAttribute('aria-pressed', String(on));
+});
 
 const quality = createQualityManager({
   renderer,
@@ -139,6 +150,7 @@ renderer.setAnimationLoop(() => {
 
   sky.update(dt, time, weather.state, skyMats, spaceT);
   lightning.update(weather.state.lightning);
+  thunder.update(weather.state.lightning, camera.position, spaceT);
 
   // Rain streaks read as a shell of specks from orbit, so fade them out with
   // distance; lightning still flashes through the cloud cover up there.

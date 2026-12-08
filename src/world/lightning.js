@@ -7,6 +7,7 @@ import { makeGlowTexture } from './sky.js';
 // and from orbit as pinpricks of light on the cloud cover.
 const SEGS = 8;
 const STRIKES = 8;
+export const STRIKE_RADIUS = 1.002; // just above sea level
 const frac = (v) => v - Math.floor(v);
 // Deterministic per-strike jitter (no Math.random in the render path).
 const hash = (a, b) => frac(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
@@ -46,7 +47,6 @@ export function createLightning(scene, maxRadius) {
   const UP = new THREE.Vector3(0, 1, 0);
   const SIDE = new THREE.Vector3(1, 0, 0);
   const rTop = maxRadius * 1.14; // cloud deck
-  const rBot = 1.002;            // just above sea level
 
   function update(strikes) {
     let v = 0;
@@ -71,7 +71,7 @@ export function createLightning(scene, maxRadius) {
         const taper = Math.sin(Math.PI * t); // anchored at both ends
         ax += (hash(s.seed, i) - 0.5) * 0.05;
         ay += (hash(s.seed + 17, i) - 0.5) * 0.05;
-        const r = rTop + (rBot - rTop) * t;
+        const r = rTop + (STRIKE_RADIUS - rTop) * t;
         const latA = ax * taper;
         const latB = ay * taper;
         const x = dir.x * r + tan.x * latA + bit.x * latB;
@@ -87,7 +87,7 @@ export function createLightning(scene, maxRadius) {
       }
 
       glow.visible = true;
-      glow.position.copy(dir).multiplyScalar(rBot + 0.012);
+      glow.position.copy(dir).multiplyScalar(STRIKE_RADIUS + 0.012);
       glow.scale.setScalar(0.2 + 0.16 * flicker);
       glow.material.opacity = fade * fade * 0.85;
     }
