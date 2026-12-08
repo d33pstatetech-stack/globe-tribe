@@ -1,9 +1,8 @@
 import * as THREE from 'three';
-import { rand, randomDirectionInto } from '../core/rng.js';
-import { makeLocalRng } from '../core/rng.js';
+import { rand, randomDirectionInto, makeLocalRng } from '../core/rng.js';
 import { UP, X_AXIS } from '../core/shared.js';
 
-function makeGlowTexture(size = 128) {
+export function makeGlowTexture(size = 128) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const ctx = cv.getContext('2d');
@@ -19,9 +18,9 @@ function makeGlowTexture(size = 128) {
   return tex;
 }
 
-function makeCloudTexture() {
+function makeCloudTexture(seed = 987654) {
   const W = 1024, H = 512;
-  const rng = makeLocalRng(987654);
+  const rng = makeLocalRng(seed);
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
@@ -161,6 +160,17 @@ export function createSky(scene, maxRadius, focusDir) {
   clouds.frustumCulled = false;
   scene.add(clouds);
 
+  // ---- High cloud veil: a second, slower sheet that fades in from orbit ----
+  const cloudHighMat = new THREE.MeshStandardMaterial({
+    map: makeCloudTexture(246813),
+    transparent: true, opacity: 0,
+    depthWrite: false, roughness: 1, metalness: 0,
+  });
+  const cloudsHigh = new THREE.Mesh(new THREE.SphereGeometry(maxRadius * 1.045, 64, 40), cloudHighMat);
+  cloudsHigh.renderOrder = 3;
+  cloudsHigh.frustumCulled = false;
+  scene.add(cloudsHigh);
+
   // ---- Atmosphere fresnel rim ----
   const atmosphereMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -195,9 +205,47 @@ export function createSky(scene, maxRadius, focusDir) {
   atmosphere.frustumCulled = false;
   scene.add(atmosphere);
 
+  // ---- Scattering haze shell: only visible once pulled back to orbit ----
+  const hazeMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    uniforms: {
+      uColor: { value: new THREE.Color(0x9fc4ff) },
+      uOpacity: { value: 0 },
+    },
+    vertexShader: /* glsl */`
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - worldPos.xyz);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 2.4);
+        // Limb glow plus a faint veil across the disc so the unlit side keeps
+        // a hint of haze rather than going flat black.
+        gl_FragColor = vec4(uColor, 1.0) * (rim * uOpacity + uOpacity * 0.13);
+      }`,
+  });
+  const haze = new THREE.Mesh(new THREE.SphereGeometry(maxRadius * 1.22, 64, 40), hazeMat);
+  haze.renderOrder = 4;
+  haze.frustumCulled = false;
+  scene.add(haze);
+  const _hazeCol = new THREE.Color();
+  const HAZE_BLUE = new THREE.Color(0x8fbcff);
+
   // Visual application of weather state. Runs at render rate with render dt;
   // the weather state itself advances in fixed sim steps (see sim/weather.js).
-  function update(dt, time, w, mats) {
+  function update(dt, time, w, mats, spaceT = 0) {
     // Slow sun orbit: shadows sweep gently without ever going full night.
     _sunDir.copy(sunBaseDir)
       .applyAxisAngle(UP, Math.sin(time * 0.026) * 0.4)
@@ -210,9 +258,10 @@ export function createSky(scene, maxRadius, focusDir) {
     const flashAmt = w.flash > 0 ? Math.min(1, w.flash / 0.12) : 0;
     sun.intensity = w.sunInt + flashAmt * 2.2;
     sun.color.setHex(season.sun);
-    hemi.intensity = w.ambInt + flashAmt * 0.8;
+    hemi.intensity = w.ambInt + flashAmt * 0.8 + spaceT * 0.4;
     hemi.color.setHex(w.state === 'storm' ? 0x7787b8 : 0xbdd7ff);
     hemi.groundColor.setHex(w.state === 'storm' ? 0x1c222e : 0x3a2d1e);
+    fill.intensity = 0.3 + spaceT * 0.22;
     sunSprite.visible = w.state !== 'storm';
     sunSprite.material.color.setHex(season.sun);
     scene.background.copy(w.bg);
@@ -222,11 +271,22 @@ export function createSky(scene, maxRadius, focusDir) {
     cloudMat.opacity = w.cloudOp;
     cloudMat.color.copy(w.cloudCol);
 
+    // Orbital atmosphere: hazy cloud veil plus limb scattering, scaled by how
+    // far the camera has pulled back. Ground level is left untouched.
+    cloudHighMat.opacity = spaceT * (0.18 + w.cloudOp * 0.42);
+    cloudHighMat.color.copy(w.cloudCol);
+    cloudsHigh.visible = cloudHighMat.opacity > 0.005;
+    _hazeCol.copy(w.cloudCol).lerp(HAZE_BLUE, 0.6);
+    hazeMat.uniforms.uColor.value.copy(_hazeCol);
+    hazeMat.uniforms.uOpacity.value = spaceT * (0.3 + w.cloudOp * 0.7);
+    haze.visible = hazeMat.uniforms.uOpacity.value > 0.002;
+
     clouds.rotation.y += dt * (0.004 + w.wind * 0.008);
+    cloudsHigh.rotation.y -= dt * (0.006 + w.wind * 0.004);
     starPoints.rotation.y += dt * 0.0015;
     starMat.uniforms.uTime.value = time;
-    atmosphereMat.uniforms.uIntensity.value = 0.12 + w.sunInt * 0.13;
+    atmosphereMat.uniforms.uIntensity.value = 0.12 + w.sunInt * 0.13 + spaceT * 0.22;
   }
 
-  return { sun, hemi, fill, sunSprite, starPoints, starMat, clouds, cloudMat, atmosphere, atmosphereMat, update };
+  return { sun, starMat, update };
 }

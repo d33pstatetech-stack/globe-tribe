@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { createEngine, createControls } from './render/engine.js';
+import { createEngine, createControls, createCameraDirector, updateCameraClip } from './render/engine.js';
+import { clamp01 } from './core/shared.js';
 import { createQualityManager } from './render/quality.js';
 import { createTerrain, LARGE_ISLANDS, LAND_THRESHOLD } from './world/terrain.js';
 import { createSky } from './world/sky.js';
 import { createNature } from './world/nature.js';
 import { createStructures } from './world/structures.js';
+import { createLightning } from './world/lightning.js';
 import { createWeather, SEASONS } from './sim/weather.js';
 import { createPeople } from './sim/people.js';
 import { createTribe } from './sim/tribe.js';
@@ -16,13 +18,22 @@ import { createHud } from './ui/hud.js';
 
 const { renderer, scene, camera } = createEngine(LARGE_ISLANDS[0].c);
 const terrain = createTerrain(scene);
-const controls = createControls(camera, renderer.domElement, terrain.maxRadius + 0.25);
+// Ground level sits just above the tallest peaks; the far end is an orbital
+// view with the whole planet small in the frame.
+const GROUND_DIST = terrain.maxRadius + 0.25;
+const SPACE_DIST = 24;
+let spaceT = 0; // 0 at ground level, 1 at full orbital pull-back
+const controls = createControls(camera, renderer.domElement, GROUND_DIST, SPACE_DIST);
+const director = createCameraDirector(camera, controls);
 const sky = createSky(scene, terrain.maxRadius, LARGE_ISLANDS[0].c);
 sky.starMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
 
 const weather = createWeather(scene, terrain.maxRadius);
+const lightning = createLightning(scene, terrain.maxRadius);
 const nature = createNature(scene, terrain);
 nature.foliageMat.color.copy(SEASONS[0].foliage);
+// Built once: the render loop passes the same weather-driven materials each frame.
+const skyMats = { globeMat: terrain.globeMat, foliageMat: nature.foliageMat };
 const structures = createStructures(scene, terrain);
 const people = createPeople(scene, terrain);
 const birds = createBirds(scene, terrain);
@@ -60,6 +71,7 @@ let downAt = null;
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!e.isPrimary || (e.button !== undefined && e.button !== 0)) return;
+  director.cancel(); // let the player take over mid-flight
   downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
 });
 canvas.addEventListener('pointerup', (e) => {
@@ -75,7 +87,11 @@ canvas.addEventListener('pointerup', (e) => {
   const hits = raycaster.intersectObject(terrain.globe, false);
   if (hits.length === 0) return;
   const n = hits[0].point.clone().normalize();
-  if (terrain.sampleElevation(n.x, n.y, n.z) <= LAND_THRESHOLD) return;
+  const isLand = terrain.sampleElevation(n.x, n.y, n.z) > LAND_THRESHOLD;
+  // From orbit, clicking anywhere on the planet flies the camera down there;
+  // on land it also sends the tribe to search that spot.
+  if (spaceT > 0) director.flyTo(n, GROUND_DIST);
+  if (!isLand) return;
   tribe.setSearchSpot(n);
   structures.setSearchMarker(n);
 });
@@ -111,8 +127,24 @@ renderer.setAnimationLoop(() => {
   if (steps === 5) acc = 0; // drop backlog instead of a death spiral
   const alpha = steps === 5 ? 1 : acc / STEP;
 
+  director.update(dt);
   controls.update();
-  sky.update(dt, time, weather.state, { globeMat: terrain.globeMat, foliageMat: nature.foliageMat });
+
+  // 0 at ground level, 1 at full orbital pull-back. Drives the atmospheric
+  // layers and lets the planet slowly turn while the player is out in space.
+  const camDist = camera.position.length();
+  spaceT = clamp01((camDist - GROUND_DIST - 0.5) / (SPACE_DIST - GROUND_DIST - 0.5));
+  controls.autoRotate = spaceT > 0.2 && !director.flying;
+  updateCameraClip(camera, camDist, terrain.maxRadius);
+
+  sky.update(dt, time, weather.state, skyMats, spaceT);
+  lightning.update(weather.state.lightning);
+
+  // Rain streaks read as a shell of specks from orbit, so fade them out with
+  // distance; lightning still flashes through the cloud cover up there.
+  const rainOpacity = weather.state.rainOpacity * (1 - spaceT);
+  weather.rain.visible = weather.state.rainOn && rainOpacity > 0.01;
+  weather.rain.material.opacity = rainOpacity;
   nature.update(time, weather.state.wind);
   structures.updateVisuals(dt, time);
   birds.update(dt);

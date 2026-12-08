@@ -8,9 +8,11 @@ export const SEASONS = [
   { key: 'winter', label: 'Winter', sun: 0xd8e6ff, tint: new THREE.Color(0xdfeaff), foliage: new THREE.Color(0x4d6a58), growth: 0.5 },
 ];
 export const WEATHER = {
-  sunny: { label: 'Sunny', sunInt: 2.1, ambInt: 0.6, rain: 0, bg: 0x0a1024, wind: 0.15, cloudOp: 0.42, cloudCol: 0xffffff },
-  rainy: { label: 'Rainy', sunInt: 1.0, ambInt: 0.45, rain: 800, bg: 0x080c16, wind: 0.5, cloudOp: 0.78, cloudCol: 0x9fb0c4 },
-  storm: { label: 'Stormy', sunInt: 0.7, ambInt: 0.34, rain: 1400, bg: 0x05070d, wind: 1.0, cloudOp: 0.95, cloudCol: 0x5d6b82 },
+  // rain: streak count, rainOpacity: streak alpha, fallSpeed: streak fall rate,
+  // strikeRate/flashRate: lightning bolts and light flashes per second.
+  sunny: { label: 'Sunny', sunInt: 2.1, ambInt: 0.6, rain: 0, rainOpacity: 0, fallSpeed: 0, strikeRate: 0, flashRate: 0, bg: 0x0a1024, wind: 0.15, cloudOp: 0.42, cloudCol: 0xffffff },
+  rainy: { label: 'Rainy', sunInt: 1.0, ambInt: 0.45, rain: 800, rainOpacity: 0.65, fallSpeed: 0.35, strikeRate: 0.16, flashRate: 0.1, bg: 0x080c16, wind: 0.5, cloudOp: 0.78, cloudCol: 0x9fb0c4 },
+  storm: { label: 'Stormy', sunInt: 0.7, ambInt: 0.34, rain: 1400, rainOpacity: 0.85, fallSpeed: 0.6, strikeRate: 0.55, flashRate: 0.35, bg: 0x05070d, wind: 1.0, cloudOp: 0.95, cloudCol: 0x5d6b82 },
 };
 const seasonWeights = [
   { sunny: 0.55, rainy: 0.32, storm: 0.13 }, // spring
@@ -22,6 +24,10 @@ const seasonWeights = [
 // Simulation only: advances weather/season state in fixed steps and animates
 // the rain streaks. Applying the state to lights/materials is sky.update().
 export function createWeather(scene, maxRadius) {
+  // Pooled lightning strikes, recorded here and drawn by world/lightning.js.
+  const LIGHTNING_POOL = 8;
+  const lightning = Array.from({ length: LIGHTNING_POOL },
+    () => ({ active: false, dir: new THREE.Vector3(), age: 0, life: 0, seed: 1 }));
   const state = {
     season: 0,
     currentSeason: SEASONS[0],
@@ -38,7 +44,13 @@ export function createWeather(scene, maxRadius) {
     targetBg: new THREE.Color(WEATHER.sunny.bg),
     cloudCol: new THREE.Color(WEATHER.sunny.cloudCol),
     targetCloudCol: new THREE.Color(WEATHER.sunny.cloudCol),
+    // Rain presentation is applied by main.js so it can fade out at orbit scale.
+    rainOn: false,
+    rainOpacity: 0,
+    lightning,
   };
+  let strikeCursor = 0;
+  let strikeSeq = 0;
 
   // Rain: short radial streaks falling inward toward the globe.
   const RAIN_COUNT = 1400;
@@ -85,8 +97,8 @@ export function createWeather(scene, maxRadius) {
     state.stateT = randRange(16, 34);
     state.targetBg.setHex(WEATHER[next].bg);
     state.targetCloudCol.setHex(WEATHER[next].cloudCol);
-    rain.visible = next !== 'sunny';
-    rain.material.opacity = next === 'storm' ? 0.85 : 0.65;
+    state.rainOn = WEATHER[next].rain > 0;
+    state.rainOpacity = WEATHER[next].rainOpacity;
   }
 
   function update(dt) {
@@ -108,11 +120,29 @@ export function createWeather(scene, maxRadius) {
     state.bg.lerp(state.targetBg, k);
     state.cloudCol.lerp(state.targetCloudCol, k);
 
-    if (state.state === 'storm' && state.flash <= 0 && rand() < dt * 0.35) state.flash = 0.12;
+    // Lightning: both rain and storms throw strikes; the flash brightness is
+    // applied to the lights by sky.update().
+    if (tgt.strikeRate > 0 && rand() < dt * tgt.strikeRate) {
+      const strike = state.lightning[strikeCursor];
+      strikeCursor = (strikeCursor + 1) % LIGHTNING_POOL;
+      randomDirectionInto(strike.dir);
+      strike.age = 0;
+      strike.life = randRange(0.18, 0.34);
+      strike.seed = ++strikeSeq;
+      strike.active = true;
+    }
+    for (let i = 0; i < LIGHTNING_POOL; i++) {
+      const strike = state.lightning[i];
+      if (!strike.active) continue;
+      strike.age += dt;
+      if (strike.age >= strike.life) strike.active = false;
+    }
+
+    if (tgt.flashRate > 0 && state.flash <= 0 && rand() < dt * tgt.flashRate) state.flash = 0.12;
     if (state.flash > 0) state.flash = Math.max(0, state.flash - dt);
 
-    if (rain.visible) {
-      const fall = (state.state === 'storm' ? 0.6 : 0.35) * dt;
+    if (state.rainOn) {
+      const fall = tgt.fallSpeed * dt;
       const shown = Math.min(RAIN_COUNT, Math.floor(tgt.rain));
       for (let i = 0; i < shown; i++) {
         rainR[i] -= fall;
@@ -124,5 +154,5 @@ export function createWeather(scene, maxRadius) {
     }
   }
 
-  return { state, update };
+  return { state, rain, update };
 }
