@@ -142,7 +142,7 @@ export function createThunder() {
 
   return {
     update,
-    // Only reached from a click, which is what lets the context start.
-    toggle() { setEnabled(!enabled); return enabled; },
+    // The caller supplies the user gesture that lets the context start.
+    set(on) { setEnabled(on); return enabled; },
   };
 }

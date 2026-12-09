@@ -101,6 +101,31 @@ export function createWeather(scene, maxRadius) {
     state.rainOpacity = WEATHER[next].rainOpacity;
   }
 
+  // Put back a saved season and weather, with the smoothed light/cloud values
+  // snapped so the loaded weather shows at once instead of fading in.
+  function restore(saved) {
+    if (!saved) return;
+    const seasonIndex = Math.floor(Number(saved.season));
+    if (seasonIndex >= 0 && seasonIndex < SEASONS.length) {
+      state.season = seasonIndex;
+      state.currentSeason = SEASONS[seasonIndex];
+    }
+    if (Number.isFinite(saved.seasonT)) {
+      state.seasonT = Math.min(Math.max(saved.seasonT, 0), state.seasonLength);
+    }
+    const key = typeof saved.state === 'string' && WEATHER[saved.state] ? saved.state : state.state;
+    applyWeather(key); // rewrites the targets, rain flags and a random stateT
+    if (Number.isFinite(saved.stateT)) state.stateT = Math.max(saved.stateT, 0);
+    const tgt = WEATHER[key];
+    state.sunInt = tgt.sunInt;
+    state.ambInt = tgt.ambInt;
+    state.wind = tgt.wind;
+    state.cloudOp = tgt.cloudOp;
+    state.bg.copy(state.targetBg);
+    state.cloudCol.copy(state.targetCloudCol);
+    state.flash = 0;
+  }
+
   function update(dt) {
     state.seasonT += dt;
     if (state.seasonT >= state.seasonLength) {
@@ -154,5 +179,5 @@ export function createWeather(scene, maxRadius) {
     }
   }
 
-  return { state, rain, update };
+  return { state, rain, update, restore };
 }

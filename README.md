@@ -23,6 +23,7 @@ Then open <http://localhost:8000>. Three.js is loaded from a CDN via an import m
 - Tech made visible: stone and metal tools appear in the tribe's hands, wooden then stone then metal structures rise at the gather site, and sailing boats appear on the water.
 - Weather and seasons: sunny, rainy, and stormy spells (with rain streaks, storm lightning, dimmed light, and cloud cover that thickens) drifting through spring, summer, autumn, and winter. Seasons tint the land and foliage, and change growth rates and storm frequency.
 - Population grows when food is plentiful and shrinks when it runs out.
+- Autosave: the seed, season and weather, tribe resources and tech, population, and the camera position are kept in localStorage. A reload continues the same world.
 - Drag to rotate the globe, scroll or pinch to zoom, click land to send the tribe there.
 
 ## Rendering & performance
@@ -55,4 +56,4 @@ Measured in a headless browser: **47 draw calls, ~202k triangles, 27 geometries*
 
 - Per-tribe resource priorities and multiple tribes.
 - Fishing and farming as actions in the world rather than just resource multipliers.
-- Sound, save/load, and mobile input tuning.
+- Sound settings and mobile input tuning.

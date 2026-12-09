@@ -128,5 +128,7 @@ export function createTribe({ people, terrain, onUnlock }) {
     }
   }
 
-  return { state, step, nextTech, isReady, canAfford, needsMet, setSearchSpot };
+  // Called again on load for saved techs, so their tools, huts and boats are
+  // put back into the world.
+  return { state, step, nextTech, isReady, canAfford, needsMet, setSearchSpot, applyUnlock: onUnlock };
 }

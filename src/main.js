@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+// Imported early on purpose: it restores the saved seed before the world
+// modules below generate terrain, nature and stars.
+import { readSave, writeSave } from './core/save.js';
+import { getWorldSeed } from './core/rng.js';
 import { createEngine, createControls, createCameraDirector, updateCameraClip } from './render/engine.js';
 import { clamp01 } from './core/shared.js';
 import { createQualityManager } from './render/quality.js';
@@ -9,7 +13,7 @@ import { createStructures } from './world/structures.js';
 import { createLightning } from './world/lightning.js';
 import { createWeather, SEASONS } from './sim/weather.js';
 import { createPeople } from './sim/people.js';
-import { createTribe } from './sim/tribe.js';
+import { createTribe, TECHS } from './sim/tribe.js';
 import { createBirds } from './sim/birds.js';
 import { createThunder } from './audio/thunder.js';
 import { createHud } from './ui/hud.js';
@@ -55,18 +59,140 @@ const tribe = createTribe({
 tribe.setSearchSpot(LARGE_ISLANDS[0].c);
 structures.setSearchMarker(LARGE_ISLANDS[0].c);
 
+// ---------- Save/load: a reload keeps the world the player left ----------
+const SAVE_EVERY = 5; // seconds between autosaves
+const savedGame = readSave();
+let saveTimer = SAVE_EVERY;
+const _restoreDir = new THREE.Vector3();
+
+function numberOr(value, fallback) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function captureGame() {
+  const s = tribe.state;
+  return {
+    seed: getWorldSeed(),
+    season: weather.state.season,
+    seasonT: weather.state.seasonT,
+    weather: weather.state.state,
+    weatherT: weather.state.stateT,
+    tribe: {
+      food: s.food,
+      wood: s.wood,
+      rock: s.rock,
+      metal: s.metal,
+      focusTech: s.focusTech,
+      techs: Object.keys(s.techs).filter((key) => s.techs[key]),
+      spot: s.searchSpot ? s.searchSpot.toArray() : null,
+    },
+    people: people.count,
+    camera: camera.position.toArray(),
+  };
+}
+
+function restoreGame(data) {
+  if (!data) return;
+
+  // Weather and season first: growth rates and the HUD labels follow them.
+  weather.restore({ season: data.season, seasonT: data.seasonT, state: data.weather, stateT: data.weatherT });
+
+  const tribeSave = data.tribe && typeof data.tribe === 'object' ? data.tribe : {};
+  const spot = Array.isArray(tribeSave.spot) && tribeSave.spot.length === 3
+    ? new THREE.Vector3().fromArray(tribeSave.spot)
+    : null;
+  if (spot && Number.isFinite(spot.x) && spot.lengthSq() > 1e-6) {
+    spot.normalize();
+    tribe.setSearchSpot(spot);
+    structures.setSearchMarker(spot);
+  }
+
+  // Replay the tech so its tools, huts and boats exist in the world again.
+  const techs = Array.isArray(tribeSave.techs) ? tribeSave.techs : [];
+  for (const t of TECHS) {
+    if (!techs.includes(t.key) || tribe.state.techs[t.key]) continue;
+    tribe.state.techs[t.key] = true;
+    tribe.applyUnlock(t.key);
+  }
+
+  // Resources are absolute values, so they are set after the replay.
+  const s = tribe.state;
+  s.food = numberOr(tribeSave.food, s.food);
+  s.wood = numberOr(tribeSave.wood, s.wood);
+  s.rock = numberOr(tribeSave.rock, s.rock);
+  s.metal = numberOr(tribeSave.metal, s.metal);
+  s.focusTech = TECHS.some((t) => t.key === tribeSave.focusTech) ? tribeSave.focusTech : null;
+
+  // Population: remove extras, and spawn the missing ones near the village.
+  const anchor = s.searchSpot || LARGE_ISLANDS[0].c;
+  const wanted = Math.min(people.capacity, Math.max(0, Math.round(numberOr(data.people, people.count))));
+  while (people.count > wanted) people.removeLast();
+  while (people.count < wanted) {
+    const e = terrain.pointNearLand(anchor, 0.3, 0.2, _restoreDir);
+    people.spawn(_restoreDir, e);
+  }
+
+  // Camera: same point, clamped to the zoom range the controls allow.
+  if (Array.isArray(data.camera) && data.camera.length === 3) {
+    const px = numberOr(data.camera[0], NaN);
+    const py = numberOr(data.camera[1], NaN);
+    const pz = numberOr(data.camera[2], NaN);
+    const len = Math.hypot(px, py, pz);
+    if (Number.isFinite(len) && len > 1e-6) {
+      const dist = Math.min(Math.max(len, controls.minDistance), controls.maxDistance);
+      camera.position.set(px, py, pz).setLength(dist);
+      camera.lookAt(0, 0, 0);
+      controls.update();
+    }
+  }
+}
+
+restoreGame(savedGame);
+
 const hud = createHud({ tribe, weather: weather.state, people });
 hud.render();
 
 // ---------- Sound: thunder stays off until the player asks for it ----------
+const THUNDER_PREF = 'globeTribe.thunder';
 const thunder = createThunder();
 const soundBtn = document.getElementById('sound');
+let isOn = false;      // what the audio engine is doing right now
+let pendingOn = false; // saved "on" that is waiting for the first gesture
+
+function paintSound() {
+  const shown = isOn || pendingOn;
+  soundBtn.textContent = shown ? 'Thunder on' : 'Thunder off';
+  soundBtn.setAttribute('aria-pressed', String(shown));
+}
+
+function setSound(on, save) {
+  isOn = thunder.set(on);
+  paintSound();
+  if (!save) return;
+  // Storage can be blocked (private mode); the game must still play without it.
+  try { localStorage.setItem(THUNDER_PREF, isOn ? 'on' : 'off'); } catch { /* not saved */ }
+}
+
+// This click is the user gesture that lets the audio context start.
 soundBtn.addEventListener('click', () => {
-  // This click is the user gesture that lets the audio context start.
-  const on = thunder.toggle();
-  soundBtn.textContent = on ? 'Thunder on' : 'Thunder off';
-  soundBtn.setAttribute('aria-pressed', String(on));
+  pendingOn = false;
+  setSound(!isOn, true);
 });
+
+try { pendingOn = localStorage.getItem(THUNDER_PREF) === 'on'; } catch { /* nothing saved */ }
+paintSound();
+if (pendingOn) {
+  // A saved "on" cannot start audio by itself: browsers only allow that from a
+  // gesture. So the first click or key press anywhere turns thunder back on.
+  const resume = () => {
+    window.removeEventListener('pointerdown', resume, true);
+    window.removeEventListener('keydown', resume, true);
+    pendingOn = false;
+    setSound(true, false);
+  };
+  window.addEventListener('pointerdown', resume, true);
+  window.addEventListener('keydown', resume, true);
+}
 
 const quality = createQualityManager({
   renderer,
@@ -162,6 +288,12 @@ renderer.setAnimationLoop(() => {
   birds.update(dt);
   people.render(alpha);
 
+  saveTimer -= dt;
+  if (saveTimer <= 0) {
+    saveTimer = SAVE_EVERY;
+    writeSave(captureGame());
+  }
+
   uiTimer -= dt;
   if (uiTimer <= 0) {
     uiTimer = 0.25;
@@ -175,6 +307,9 @@ renderer.setAnimationLoop(() => {
     hud.hideLoading();
   }
 });
+
+// Last write when the page is closed or reloaded, between autosaves.
+window.addEventListener('pagehide', () => { writeSave(captureGame()); });
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;

@@ -1,5 +1,19 @@
 // Seeded RNG: world generation is fully deterministic for a given seed.
-let seed = 12345;
+export const DEFAULT_SEED = 12345;
+// The seed the world was generated from, kept apart from the running sequence
+// so a save can record it and a reload can regenerate the same world.
+let worldSeed = DEFAULT_SEED;
+let seed = DEFAULT_SEED;
+
+export function getWorldSeed() {
+  return worldSeed;
+}
+
+// Must run before the world modules generate anything (see core/save.js).
+export function setWorldSeed(next) {
+  worldSeed = next >>> 0;
+  seed = worldSeed;
+}
 
 export function rand() {
   seed = (seed * 1664525 + 1013904223) >>> 0;
