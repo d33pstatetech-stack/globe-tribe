@@ -275,7 +275,7 @@ renderer.setAnimationLoop(() => {
   updateCameraClip(camera, camDist, terrain.maxRadius);
 
   sky.update(dt, time, weather.state, skyMats, spaceT);
-  lightning.update(weather.state.lightning);
+  lightning.update(weather.state.lightning, spaceT);
   thunder.update(weather.state.lightning, camera.position, spaceT);
 
   // Rain streaks read as a shell of specks from orbit, so fade them out with

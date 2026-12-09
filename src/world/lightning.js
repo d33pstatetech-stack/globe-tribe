@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { makeGlowTexture } from './sky.js';
 
 // Strikes are scheduled by the weather simulation (sim/weather.js); this module
-// only draws them. Each strike is a jagged bolt hanging from the cloud deck plus
-// an additive flash sprite, so a storm reads from ground level as nearby flashes
-// and from orbit as pinpricks of light on the cloud cover.
+// only draws them. Each strike is a jagged bolt hanging from the cloud deck, an
+// additive flash sprite at the surface, and a wider glow on the cloud tops. The
+// bolt is hidden by the cloud veil from orbit, so the cloud-top glow is what
+// reads as lightning up there.
 const SEGS = 8;
 const STRIKES = 8;
 export const STRIKE_RADIUS = 1.002; // just above sea level
@@ -41,6 +42,21 @@ export function createLightning(scene, maxRadius) {
     glows.push(sprite);
   }
 
+  // Cloud-top glow: sits above the cloud deck and the high veil, so it stays
+  // visible when the camera is pulled back to orbit and the bolt is not.
+  const cloudTopR = maxRadius * 1.065;
+  const topGlows = [];
+  for (let i = 0; i < STRIKES; i++) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xdfeaff, transparent: true, opacity: 0,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    sprite.visible = false;
+    sprite.renderOrder = 8;
+    scene.add(sprite);
+    topGlows.push(sprite);
+  }
+
   const dir = new THREE.Vector3();
   const tan = new THREE.Vector3();
   const bit = new THREE.Vector3();
@@ -48,13 +64,16 @@ export function createLightning(scene, maxRadius) {
   const SIDE = new THREE.Vector3(1, 0, 0);
   const rTop = maxRadius * 1.14; // cloud deck
 
-  function update(strikes) {
+  // spaceT: 0 at ground level, 1 at full orbital pull-back. The cloud-top glow
+  // grows and brightens with it, because the bolt under the clouds shrinks.
+  function update(strikes, spaceT = 0) {
     let v = 0;
     const count = Math.min(strikes.length, STRIKES);
     for (let k = 0; k < count; k++) {
       const s = strikes[k];
       const glow = glows[k];
-      if (!s.active) { glow.visible = false; continue; }
+      const top = topGlows[k];
+      if (!s.active) { glow.visible = false; top.visible = false; continue; }
 
       const life01 = s.age / s.life;
       const fade = Math.max(0, 1 - Math.abs(life01 * 2 - 1)); // 0 -> 1 -> 0
@@ -90,8 +109,18 @@ export function createLightning(scene, maxRadius) {
       glow.position.copy(dir).multiplyScalar(STRIKE_RADIUS + 0.012);
       glow.scale.setScalar(0.2 + 0.16 * flicker);
       glow.material.opacity = fade * fade * 0.85;
+
+      // Light spilling onto the cloud tops above the strike. Kept faint at
+      // ground level so it reads as sky glow, not a floating ball.
+      top.visible = true;
+      top.position.copy(dir).multiplyScalar(cloudTopR);
+      top.scale.setScalar(0.12 + 0.1 * flicker + 0.16 * spaceT);
+      top.material.opacity = fade * fade * (0.18 + 0.6 * spaceT);
     }
-    for (let k = count; k < glows.length; k++) glows[k].visible = false;
+    for (let k = count; k < glows.length; k++) {
+      glows[k].visible = false;
+      topGlows[k].visible = false;
+    }
 
     geo.setDrawRange(0, v);
     if (v > 0) attr.needsUpdate = true;
