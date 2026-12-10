@@ -14,6 +14,10 @@ export const WEATHER = {
   rainy: { label: 'Rainy', sunInt: 1.0, ambInt: 0.45, rain: 800, rainOpacity: 0.65, fallSpeed: 0.35, strikeRate: 0.16, flashRate: 0.1, bg: 0x080c16, wind: 0.5, cloudOp: 0.78, cloudCol: 0x9fb0c4 },
   storm: { label: 'Stormy', sunInt: 0.7, ambInt: 0.34, rain: 1400, rainOpacity: 0.85, fallSpeed: 0.6, strikeRate: 0.55, flashRate: 0.35, bg: 0x05070d, wind: 1.0, cloudOp: 0.95, cloudCol: 0x5d6b82 },
 };
+// Seconds a lightning flash lasts. The renderer (world/sky.js) fades its own
+// copy of this in real frame time, so the peak does not depend on frame rate.
+export const FLASH_TIME = 0.12;
+
 const seasonWeights = [
   { sunny: 0.55, rainy: 0.32, storm: 0.13 }, // spring
   { sunny: 0.68, rainy: 0.14, storm: 0.18 }, // summer
@@ -36,6 +40,7 @@ export function createWeather(scene, maxRadius) {
     state: 'sunny',
     stateT: 22,
     flash: 0,
+    flashSeq: 0, // bumped when a flash starts; the renderer peaks on the change
     sunInt: WEATHER.sunny.sunInt,
     ambInt: WEATHER.sunny.ambInt,
     wind: WEATHER.sunny.wind,
@@ -44,9 +49,11 @@ export function createWeather(scene, maxRadius) {
     targetBg: new THREE.Color(WEATHER.sunny.bg),
     cloudCol: new THREE.Color(WEATHER.sunny.cloudCol),
     targetCloudCol: new THREE.Color(WEATHER.sunny.cloudCol),
-    // Rain presentation is applied by main.js so it can fade out at orbit scale.
-    rainOn: false,
-    rainOpacity: 0,
+    // Rain fall-out, smoothed toward the table like sunInt and cloudOp so a
+    // shower fades in and out with the weather instead of snapping when the
+    // state flips. The table stays the only place the numbers are set.
+    rainCount: WEATHER.sunny.rain,
+    rainOpacity: WEATHER.sunny.rainOpacity,
     lightning,
   };
   let strikeCursor = 0;
@@ -97,8 +104,6 @@ export function createWeather(scene, maxRadius) {
     state.stateT = randRange(16, 34);
     state.targetBg.setHex(WEATHER[next].bg);
     state.targetCloudCol.setHex(WEATHER[next].cloudCol);
-    state.rainOn = WEATHER[next].rain > 0;
-    state.rainOpacity = WEATHER[next].rainOpacity;
   }
 
   // Put back a saved season and weather, with the smoothed light/cloud values
@@ -114,13 +119,15 @@ export function createWeather(scene, maxRadius) {
       state.seasonT = Math.min(Math.max(saved.seasonT, 0), state.seasonLength);
     }
     const key = typeof saved.state === 'string' && WEATHER[saved.state] ? saved.state : state.state;
-    applyWeather(key); // rewrites the targets, rain flags and a random stateT
+    applyWeather(key); // rewrites the targets and a random stateT
     if (Number.isFinite(saved.stateT)) state.stateT = Math.max(saved.stateT, 0);
     const tgt = WEATHER[key];
     state.sunInt = tgt.sunInt;
     state.ambInt = tgt.ambInt;
     state.wind = tgt.wind;
     state.cloudOp = tgt.cloudOp;
+    state.rainCount = tgt.rain;
+    state.rainOpacity = tgt.rainOpacity;
     state.bg.copy(state.targetBg);
     state.cloudCol.copy(state.targetCloudCol);
     state.flash = 0;
@@ -142,6 +149,8 @@ export function createWeather(scene, maxRadius) {
     state.ambInt += (tgt.ambInt - state.ambInt) * k;
     state.wind += (tgt.wind - state.wind) * k;
     state.cloudOp += (tgt.cloudOp - state.cloudOp) * k;
+    state.rainCount += (tgt.rain - state.rainCount) * k;
+    state.rainOpacity += (tgt.rainOpacity - state.rainOpacity) * k;
     state.bg.lerp(state.targetBg, k);
     state.cloudCol.lerp(state.targetCloudCol, k);
 
@@ -163,12 +172,19 @@ export function createWeather(scene, maxRadius) {
       if (strike.age >= strike.life) strike.active = false;
     }
 
-    if (tgt.flashRate > 0 && state.flash <= 0 && rand() < dt * tgt.flashRate) state.flash = 0.12;
+    if (tgt.flashRate > 0 && state.flash <= 0 && rand() < dt * tgt.flashRate) {
+      state.flash = FLASH_TIME;
+      state.flashSeq++;
+    }
     if (state.flash > 0) state.flash = Math.max(0, state.flash - dt);
 
-    if (state.rainOn) {
-      const fall = tgt.fallSpeed * dt;
-      const shown = Math.min(RAIN_COUNT, Math.floor(tgt.rain));
+    // Streaks keep falling while any are still visible, so a shower thins out
+    // and fades instead of vanishing on the weather change. A fading shower
+    // falls at the lightest rain speed: a speed that drops to zero would leave
+    // the drops hanging in the air.
+    if (state.rainOpacity > 0.005) {
+      const fall = Math.max(tgt.fallSpeed, WEATHER.rainy.fallSpeed) * dt;
+      const shown = Math.min(RAIN_COUNT, Math.round(state.rainCount));
       for (let i = 0; i < shown; i++) {
         rainR[i] -= fall;
         if (rainR[i] < floorR) resetDrop(i, 1.9, 2.5);

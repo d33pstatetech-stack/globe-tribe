@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rand, randomDirectionInto, makeLocalRng } from '../core/rng.js';
+import { FLASH_TIME } from '../sim/weather.js';
 import { UP, X_AXIS } from '../core/shared.js';
 
 export function makeGlowTexture(size = 128) {
@@ -18,7 +19,9 @@ export function makeGlowTexture(size = 128) {
   return tex;
 }
 
-function makeCloudTexture(seed = 987654) {
+// strength scales the per-puff alpha, so the orbital veil can be denser than
+// the ground cloud layer without changing that one.
+function makeCloudTexture(seed = 987654, strength = 1) {
   const W = 1024, H = 512;
   const rng = makeLocalRng(seed);
   const cv = document.createElement('canvas');
@@ -30,7 +33,7 @@ function makeCloudTexture(seed = 987654) {
     const x = rng() * W;
     const y = H * 0.5 + (rng() - 0.5) * H * 0.92;
     const r = 18 + rng() * rng() * 90;
-    const a = 0.05 + rng() * 0.13;
+    const a = Math.min(1, (0.05 + rng() * 0.13) * strength);
     for (const ox of [-W, 0, W]) {
       const g = ctx.createRadialGradient(x + ox, y, 0, x + ox, y, r);
       g.addColorStop(0, `rgba(255,255,255,${a})`);
@@ -161,10 +164,12 @@ export function createSky(scene, maxRadius, focusDir) {
   scene.add(clouds);
 
   // ---- High cloud veil: a second, slower sheet that fades in from orbit ----
-  const cloudHighMat = new THREE.MeshStandardMaterial({
-    map: makeCloudTexture(246813),
+  // Unlit on purpose: from orbit the scene light is dim in storms, and the veil
+  // has to read as pale haze over the planet, not as a dark shell.
+  const cloudHighMat = new THREE.MeshBasicMaterial({
+    map: makeCloudTexture(246813, 2.4),
     transparent: true, opacity: 0,
-    depthWrite: false, roughness: 1, metalness: 0,
+    depthWrite: false,
   });
   const cloudsHigh = new THREE.Mesh(new THREE.SphereGeometry(maxRadius * 1.045, 64, 40), cloudHighMat);
   cloudsHigh.renderOrder = 3;
@@ -233,7 +238,7 @@ export function createSky(scene, maxRadius, focusDir) {
         float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 2.4);
         // Limb glow plus a faint veil across the disc so the unlit side keeps
         // a hint of haze rather than going flat black.
-        gl_FragColor = vec4(uColor, 1.0) * (rim * uOpacity + uOpacity * 0.13);
+        gl_FragColor = vec4(uColor, 1.0) * (rim * uOpacity + uOpacity * 0.22);
       }`,
   });
   const haze = new THREE.Mesh(new THREE.SphereGeometry(maxRadius * 1.22, 64, 40), hazeMat);
@@ -242,6 +247,14 @@ export function createSky(scene, maxRadius, focusDir) {
   scene.add(haze);
   const _hazeCol = new THREE.Color();
   const HAZE_BLUE = new THREE.Color(0x8fbcff);
+  const WHITE = new THREE.Color(0xffffff);
+
+  // Flash envelope: full on the first frame that draws a new flash, then fading
+  // over FLASH_TIME of real frame time. A slow frame runs several sim steps
+  // before it draws, and decaying the flash in those steps painted it already
+  // half gone, so storm lightning looked weaker on slow machines.
+  let flashSeq = 0;
+  let flashAmt = 0;
 
   // Visual application of weather state. Runs at render rate with render dt;
   // the weather state itself advances in fixed sim steps (see sim/weather.js).
@@ -255,7 +268,12 @@ export function createSky(scene, maxRadius, focusDir) {
     fill.position.copy(_sunDir).multiplyScalar(-5);
 
     const season = w.currentSeason;
-    const flashAmt = w.flash > 0 ? Math.min(1, w.flash / 0.12) : 0;
+    if (w.flashSeq !== flashSeq) {
+      flashSeq = w.flashSeq;
+      flashAmt = 1;
+    } else if (flashAmt > 0) {
+      flashAmt = Math.max(0, flashAmt - dt / FLASH_TIME);
+    }
     sun.intensity = w.sunInt + flashAmt * 2.2;
     sun.color.setHex(season.sun);
     hemi.intensity = w.ambInt + flashAmt * 0.8 + spaceT * 0.4;
@@ -268,17 +286,23 @@ export function createSky(scene, maxRadius, focusDir) {
 
     mats.globeMat.color.lerp(season.tint, 1 - Math.exp(-dt * 0.4));
     mats.foliageMat.color.lerp(season.foliage, 1 - Math.exp(-dt * 0.5));
-    cloudMat.opacity = w.cloudOp;
-    cloudMat.color.copy(w.cloudCol);
+    cloudMat.opacity = Math.min(1, w.cloudOp + flashAmt * 0.18);
+    cloudMat.color.copy(w.cloudCol).lerp(WHITE, flashAmt * 0.5);
 
     // Orbital atmosphere: hazy cloud veil plus limb scattering, scaled by how
-    // far the camera has pulled back. Ground level is left untouched.
-    cloudHighMat.opacity = spaceT * (0.18 + w.cloudOp * 0.42);
-    cloudHighMat.color.copy(w.cloudCol);
+    // far the camera has pulled back. Ground level is left untouched. A strike
+    // lights the whole veil for a moment, which is what reads as lightning
+    // from orbit when the bolt itself is smaller than a pixel.
+    // Alpha is clamped at 1: a value above 1 is not a colour, and three would
+    // blend it as an over-bright source. The flash light comes from the
+    // whitened veil colour, the additive haze over the disc and the cloud-top
+    // strike glow, so clamping costs brightness but keeps blending honest.
+    cloudHighMat.opacity = Math.min(1, spaceT * (0.45 + w.cloudOp * 0.5 + flashAmt * 0.5));
+    cloudHighMat.color.copy(w.cloudCol).lerp(WHITE, flashAmt * 0.85);
     cloudsHigh.visible = cloudHighMat.opacity > 0.005;
     _hazeCol.copy(w.cloudCol).lerp(HAZE_BLUE, 0.6);
-    hazeMat.uniforms.uColor.value.copy(_hazeCol);
-    hazeMat.uniforms.uOpacity.value = spaceT * (0.3 + w.cloudOp * 0.7);
+    hazeMat.uniforms.uColor.value.copy(_hazeCol).lerp(WHITE, flashAmt * 0.7);
+    hazeMat.uniforms.uOpacity.value = spaceT * (0.3 + w.cloudOp * 0.7 + flashAmt * 0.6);
     haze.visible = hazeMat.uniforms.uOpacity.value > 0.002;
 
     clouds.rotation.y += dt * (0.004 + w.wind * 0.008);

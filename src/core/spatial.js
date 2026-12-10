@@ -3,7 +3,7 @@
 // rebuild + query allocate nothing. Queries test an angular bounding cap
 // (a superset of the true cap) and let the caller apply an exact test.
 export function createSphericalGrid({ latBins = 36, lonBins = 72, capacity = 256 } = {}) {
-  const heads = new Int32Array(latBins * lonBins);
+  const heads = new Int32Array(latBins * lonBins).fill(-1); // -1 = empty bin
   const next = new Int32Array(capacity);
   const cellLat = Math.PI / latBins;
   const cellLon = (Math.PI * 2) / lonBins;

@@ -22,5 +22,6 @@
 
 ## Run & verify
 - Serve: `python3 -m http.server 8000` from the repo root, open http://localhost:8000.
+- Tests: `npm install` once, then `npm test` runs every `tests/*.test.mjs` in Node with jsdom (boot, beacons, land, tribes, HUD, rain fade, flash peak).
 - Rendering changes require a headless-browser screenshot check (console errors + visual inspection at globe scale and close-up) before reporting done.
 - Keep world generation deterministic (seeded RNG only; no `Math.random()` in gen or sim).

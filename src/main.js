@@ -11,12 +11,14 @@ import { createSky } from './world/sky.js';
 import { createNature } from './world/nature.js';
 import { createStructures } from './world/structures.js';
 import { createLightning } from './world/lightning.js';
+import { createLinks } from './world/links.js';
 import { createWeather, SEASONS } from './sim/weather.js';
 import { createPeople } from './sim/people.js';
-import { createTribe, TECHS } from './sim/tribe.js';
+import { createTribes } from './sim/tribes.js';
 import { createBirds } from './sim/birds.js';
 import { createThunder } from './audio/thunder.js';
 import { createHud } from './ui/hud.js';
+import { createVillageLabels } from './ui/labels.js';
 
 // Bootstrap only: build systems, then run a decoupled loop — simulation in
 // fixed 60 Hz steps, rendering (with interpolation) every frame.
@@ -43,50 +45,46 @@ const structures = createStructures(scene, terrain);
 const people = createPeople(scene, terrain);
 const birds = createBirds(scene, terrain);
 
-const tribe = createTribe({
+// One tribe per large land mass, each with its own god. Tribe 0 belongs to the
+// player; the other gods are run by sim/tribes.js inside the fixed sim step.
+const tribes = createTribes({
   people,
   terrain,
-  onUnlock(key) {
+  structures,
+  onUnlock(id, key) {
     if (key === 'stoneTools') people.equipStoneTools();
     if (key === 'metalTools') people.equipMetalTools();
-    const around = tribe.state.searchSpot || LARGE_ISLANDS[0].c;
-    if (key === 'woodStructureBuilding') for (let i = 0; i < 4; i++) structures.placeHut('wood', around);
+    const owner = tribes.list[id];
+    const around = owner && owner.state.searchSpot ? owner.state.searchSpot : LARGE_ISLANDS[id % LARGE_ISLANDS.length].c;
+    if (key === 'woodStructureBuilding') for (let i = 0; i < 3; i++) structures.placeHut('wood', around);
     if (key === 'rockStructureBuilding') for (let i = 0; i < 3; i++) structures.placeHut('rock', around);
     if (key === 'metalStructureBuilding') for (let i = 0; i < 2; i++) structures.placeHut('metal', around);
     if (key === 'boatBuilding') for (let i = 0; i < 2; i++) structures.placeBoat(around);
   },
 });
-tribe.setSearchSpot(LARGE_ISLANDS[0].c);
-structures.setSearchMarker(LARGE_ISLANDS[0].c);
+const playerTribe = tribes.player;
+// Lines between villages, drawn while the tribes trade or raid each other.
+const links = createLinks(scene);
+structures.setSearchMarker(playerTribe.state.searchSpot);
+// One coloured beacon per tribe, so all four villages show from orbit. The
+// first one belongs to the player and follows the search marker.
+for (const t of tribes.list) structures.addVillageBeacon(t.state.searchSpot, t.state.color);
+// Village names beside those beacons, and the screen spots the click needs.
+const labels = createVillageLabels({ list: tribes.list });
 
 // ---------- Save/load: a reload keeps the world the player left ----------
 const SAVE_EVERY = 5; // seconds between autosaves
 const savedGame = readSave();
 let saveTimer = SAVE_EVERY;
-const _restoreDir = new THREE.Vector3();
-
-function numberOr(value, fallback) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
 
 function captureGame() {
-  const s = tribe.state;
   return {
     seed: getWorldSeed(),
     season: weather.state.season,
     seasonT: weather.state.seasonT,
     weather: weather.state.state,
     weatherT: weather.state.stateT,
-    tribe: {
-      food: s.food,
-      wood: s.wood,
-      rock: s.rock,
-      metal: s.metal,
-      focusTech: s.focusTech,
-      techs: Object.keys(s.techs).filter((key) => s.techs[key]),
-      spot: s.searchSpot ? s.searchSpot.toArray() : null,
-    },
-    people: people.count,
+    ...tribes.capture(),
     camera: camera.position.toArray(),
   };
 }
@@ -97,46 +95,14 @@ function restoreGame(data) {
   // Weather and season first: growth rates and the HUD labels follow them.
   weather.restore({ season: data.season, seasonT: data.seasonT, state: data.weather, stateT: data.weatherT });
 
-  const tribeSave = data.tribe && typeof data.tribe === 'object' ? data.tribe : {};
-  const spot = Array.isArray(tribeSave.spot) && tribeSave.spot.length === 3
-    ? new THREE.Vector3().fromArray(tribeSave.spot)
-    : null;
-  if (spot && Number.isFinite(spot.x) && spot.lengthSq() > 1e-6) {
-    spot.normalize();
-    tribe.setSearchSpot(spot);
-    structures.setSearchMarker(spot);
-  }
-
-  // Replay the tech so its tools, huts and boats exist in the world again.
-  const techs = Array.isArray(tribeSave.techs) ? tribeSave.techs : [];
-  for (const t of TECHS) {
-    if (!techs.includes(t.key) || tribe.state.techs[t.key]) continue;
-    tribe.state.techs[t.key] = true;
-    tribe.applyUnlock(t.key);
-  }
-
-  // Resources are absolute values, so they are set after the replay.
-  const s = tribe.state;
-  s.food = numberOr(tribeSave.food, s.food);
-  s.wood = numberOr(tribeSave.wood, s.wood);
-  s.rock = numberOr(tribeSave.rock, s.rock);
-  s.metal = numberOr(tribeSave.metal, s.metal);
-  s.focusTech = TECHS.some((t) => t.key === tribeSave.focusTech) ? tribeSave.focusTech : null;
-
-  // Population: remove extras, and spawn the missing ones near the village.
-  const anchor = s.searchSpot || LARGE_ISLANDS[0].c;
-  const wanted = Math.min(people.capacity, Math.max(0, Math.round(numberOr(data.people, people.count))));
-  while (people.count > wanted) people.removeLast();
-  while (people.count < wanted) {
-    const e = terrain.pointNearLand(anchor, 0.3, 0.2, _restoreDir);
-    people.spawn(_restoreDir, e);
-  }
+  // Every tribe gets its spot, tech, resources, god state and people back.
+  tribes.restore(data);
 
   // Camera: same point, clamped to the zoom range the controls allow.
   if (Array.isArray(data.camera) && data.camera.length === 3) {
-    const px = numberOr(data.camera[0], NaN);
-    const py = numberOr(data.camera[1], NaN);
-    const pz = numberOr(data.camera[2], NaN);
+    const px = data.camera[0];
+    const py = data.camera[1];
+    const pz = data.camera[2];
     const len = Math.hypot(px, py, pz);
     if (Number.isFinite(len) && len > 1e-6) {
       const dist = Math.min(Math.max(len, controls.minDistance), controls.maxDistance);
@@ -149,7 +115,7 @@ function restoreGame(data) {
 
 restoreGame(savedGame);
 
-const hud = createHud({ tribe, weather: weather.state, people });
+const hud = createHud({ tribes, weather: weather.state, people });
 hud.render();
 
 // ---------- Sound: thunder stays off until the player asks for it ----------
@@ -218,6 +184,14 @@ canvas.addEventListener('pointerup', (e) => {
   downAt = null;
   if (moved > 6 || !quick) return;
   const rect = canvas.getBoundingClientRect();
+  // A tap on a beacon flies to that village and opens its numbers. Do this
+  // first: the beacon sits above the ground, so the ray misses it.
+  const tapped = labels.hitTest(e.clientX - rect.left, e.clientY - rect.top);
+  if (tapped) {
+    director.flyTo(tapped.state.searchSpot, GROUND_DIST);
+    hud.select(tapped.state.id);
+    return;
+  }
   pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
@@ -229,13 +203,22 @@ canvas.addEventListener('pointerup', (e) => {
   // on land it also sends the tribe to search that spot.
   if (spaceT > 0) director.flyTo(n, GROUND_DIST);
   if (!isLand) return;
-  tribe.setSearchSpot(n);
+  // The tribe only walks its own island; land elsewhere is a camera target only.
+  if (!playerTribe.ownsIsland(n)) {
+    tribes.sayPlayer("Another tribe's island. Your tribe stays on its own land.");
+    return;
+  }
+  playerTribe.setSearchSpot(n);
   structures.setSearchMarker(n);
+  hud.select(playerTribe.state.id); // moving your own tribe closes a rival panel
 });
 canvas.addEventListener('pointercancel', () => { downAt = null; });
 
 // ---------- Loop: fixed-step simulation, interpolated rendering ----------
 const STEP = 1 / 60;
+// Read-only frame stats, only with ?stats in the URL, for measuring cost.
+const wantStats = new URLSearchParams(window.location.search).has('stats');
+let avgMs = 0;
 const clock = new THREE.Clock();
 let acc = 0;
 let time = 0;
@@ -244,14 +227,16 @@ let firstFrame = true;
 
 function simStep(dt) {
   weather.update(dt);
-  people.step(dt, tribe.state.searchSpot);
-  tribe.step(dt, weather.state);
+  people.step(dt, tribes.spots);
+  tribes.step(dt, weather.state);
 }
 
 renderer.setAnimationLoop(() => {
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.25);
   quality.update(rawDt * 1000);
+  const ms = rawDt * 1000;
+  avgMs = avgMs ? avgMs * 0.92 + ms * 0.08 : ms;
   time += dt;
 
   acc += dt;
@@ -272,19 +257,26 @@ renderer.setAnimationLoop(() => {
   const camDist = camera.position.length();
   spaceT = clamp01((camDist - GROUND_DIST - 0.5) / (SPACE_DIST - GROUND_DIST - 0.5));
   controls.autoRotate = spaceT > 0.2 && !director.flying;
+  // Shadows are ground detail; past the halfway zoom they only cost a depth pass.
+  quality.shadowsAllowed = spaceT < 0.45;
   updateCameraClip(camera, camDist, terrain.maxRadius);
 
   sky.update(dt, time, weather.state, skyMats, spaceT);
-  lightning.update(weather.state.lightning, spaceT);
+  // The strike glow is told the haze colour, so it knows how hard to push to
+  // stand out of the haze.
+  lightning.update(weather.state.lightning, spaceT, weather.state.cloudCol);
   thunder.update(weather.state.lightning, camera.position, spaceT);
 
   // Rain streaks read as a shell of specks from orbit, so fade them out with
-  // distance; lightning still flashes through the cloud cover up there.
+  // distance; lightning still flashes through the cloud cover up there. The
+  // sim smooths state.rainOpacity, so this fades with the rest of the weather.
   const rainOpacity = weather.state.rainOpacity * (1 - spaceT);
-  weather.rain.visible = weather.state.rainOn && rainOpacity > 0.01;
+  weather.rain.visible = rainOpacity > 0.01;
   weather.rain.material.opacity = rainOpacity;
   nature.update(time, weather.state.wind);
-  structures.updateVisuals(dt, time);
+  structures.updateVisuals(time, spaceT, camDist, camera.position);
+  links.update(tribes.list, tribes.links, spaceT, camera.position);
+  labels.update(camera, spaceT, window.innerWidth, window.innerHeight);
   birds.update(dt);
   people.render(alpha);
 
@@ -301,6 +293,21 @@ renderer.setAnimationLoop(() => {
   }
 
   renderer.render(scene, camera);
+
+  if (wantStats) {
+    window.__globeWeather = weather.state; // for flash tests only
+    window.__globeStats = {
+      get ms() { return avgMs; },
+      get dist() { return camera.position.length(); },
+      get spaceT() { return spaceT; },
+      get level() { return quality.level; },
+      get dpr() { return renderer.getPixelRatio(); },
+      get calls() { return renderer.info.render.calls; },
+      get tris() { return renderer.info.render.triangles; },
+      get links() { return tribes.links.map((l) => l.kind); },
+      get beacons() { return labels.spots(); },
+    };
+  }
 
   if (firstFrame) {
     firstFrame = false;

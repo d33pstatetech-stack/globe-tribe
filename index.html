@@ -40,7 +40,7 @@
     #panel {
       position: fixed; top: 12px; right: 12px; z-index: 10;
       width: 248px; max-height: calc(100dvh - 24px); overflow-y: auto;
-      font-size: 13px; padding: 12px 14px; pointer-events: none; line-height: 1.5;
+      font-size: 13px; padding: 12px 14px; pointer-events: auto; line-height: 1.5;
       scrollbar-width: thin; scrollbar-color: rgba(160,195,255,0.3) transparent;
     }
     #panel::-webkit-scrollbar { width: 6px; }
@@ -76,6 +76,56 @@
     #tech .row.done .state { color: var(--ready); opacity: 0.9; }
 
     #research { margin-top: 8px; font-size: 12px; color: var(--accent); min-height: 1.2em; }
+
+    #god { margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 8px; }
+    #gstats div { display: flex; justify-content: space-between; padding: 1px 0; }
+    #gstats div span:first-child { color: var(--muted); }
+    #gstats div span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+    #stance, #powers { display: flex; gap: 5px; margin-top: 7px; }
+    #stance button, #powers button {
+      flex: 1; padding: 5px 4px; font: inherit; font-size: 11px;
+      color: var(--text); background: rgba(160, 195, 255, 0.1);
+      border: 1px solid rgba(160, 195, 255, 0.24); border-radius: 8px;
+      pointer-events: auto; cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    #stance button:hover, #powers button:hover:not(:disabled) { background: rgba(160, 195, 255, 0.2); }
+    #stance button:focus-visible, #powers button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    #stance button[aria-pressed="true"] {
+      color: var(--accent); border-color: rgba(255, 204, 102, 0.55);
+      background: rgba(255, 204, 102, 0.16);
+    }
+    #powers button:disabled { opacity: 0.4; cursor: default; }
+    #sPower { margin-top: 6px; font-size: 11px; color: var(--accent); min-height: 1.3em; }
+    #sEvent { font-size: 11px; color: var(--muted); min-height: 1.3em; }
+    #tribes { margin-top: 6px; }
+    #tribes .r { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 12px; }
+    #tribes .r .name { color: var(--text); }
+    #tribes .r .info { color: var(--muted); font-variant-numeric: tabular-nums; }
+    #panel h2.sec { margin-top: 10px; }
+    #focusRows div { display: flex; justify-content: space-between; padding: 1px 0; }
+    #focusRows div span:first-child { color: var(--muted); }
+    #focusRows div span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+    #focus #focusBack {
+      margin-top: 7px; padding: 4px 10px;
+      font: inherit; font-size: 11px; letter-spacing: 0.04em;
+      color: var(--text); background: rgba(160, 195, 255, 0.12);
+      border: 1px solid rgba(160, 195, 255, 0.28); border-radius: 8px;
+      pointer-events: auto; cursor: pointer;
+    }
+    #focus #focusBack:hover { background: rgba(160, 195, 255, 0.22); }
+
+    #labels { position: fixed; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }
+    #labels .v {
+      position: absolute; top: 0; left: 0; display: none;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap;
+      text-shadow: 0 1px 3px #000, 0 0 9px rgba(0, 0, 0, 0.85);
+      will-change: transform;
+    }
+    #labels .v.on { display: block; }
+    /* A name on the far side of the planet: kept, but faded, and held outside
+       the planet's round edge so it never reads as a village in front. */
+    #labels .v.far { opacity: 0.55; font-weight: 500; }
 
     #hint {
       position: fixed; bottom: 12px; left: 12px; z-index: 10; max-width: 360px;
@@ -135,7 +185,14 @@
     <span class="sub">Drag to rotate &middot; scroll or pinch out to orbit the planet</span>
   </div>
 
+  <div id="labels" aria-hidden="true"></div>
+
   <div id="panel" class="glass">
+    <div id="focus" hidden>
+      <h2 class="sec">Village <span id="focusName"></span></h2>
+      <div id="focusRows"></div>
+      <button id="focusBack" type="button">Back to my tribe</button>
+    </div>
     <h2>Tribe</h2>
     <div id="stats">
       <div><span><span class="ic" style="--c:#ffd9a0" aria-hidden="true"></span>People</span><span id="sPeople">0</span></div>
@@ -146,14 +203,28 @@
       <div><span><span class="ic" style="--c:#9fe8a8" aria-hidden="true"></span>Season</span><span id="sSeason">&mdash;</span></div>
       <div><span><span class="ic" style="--c:#9fc4ff" aria-hidden="true"></span>Weather</span><span id="sWeather">&mdash;</span></div>
     </div>
+    <div id="god">
+      <h2 class="sec">God</h2>
+      <div id="gstats">
+        <div><span>You guide</span><span id="sGod">&mdash;</span></div>
+        <div><span><span class="ic" style="--c:#c9a3ff" aria-hidden="true"></span>Mana</span><span id="sMana">0</span></div>
+      </div>
+      <div id="stance" role="group" aria-label="Tribe direction"></div>
+      <div id="powers" role="group" aria-label="God powers"></div>
+      <div id="sPower" aria-live="polite"></div>
+      <div id="sEvent" aria-live="polite"></div>
+      <h2 class="sec">Other tribes</h2>
+      <div id="tribes"></div>
+    </div>
     <div id="tech" role="group" aria-label="Technology tree"></div>
     <div id="research" aria-live="polite"></div>
   </div>
 
   <div id="hint" class="glass">
-    <span class="key">Click the ground</span> to send the tribe to search a place.
+    <span class="key">Click the ground</span> to send your tribe to search a place.
     <span class="key">Click a tech</span> to steer research toward it.
-    <span class="key">Zoom out</span> to orbit, then click anywhere on the planet to drop back down there.
+    <span class="key">Use mana</span> for a Bless or a Quake, and set your tribe to fight or trade.
+          <span class="key">Zoom out</span> to orbit, then click anywhere on the planet to drop back down there. Each village shows its name there; click a name to visit that tribe. A faded name sits on the far side of the planet.
     <button id="sound" type="button" aria-pressed="false">Thunder off</button>
   </div>
 

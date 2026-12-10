@@ -7,7 +7,7 @@
 import { setWorldSeed } from './rng.js';
 
 export const SAVE_KEY = 'globeTribe.save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2; // 2: several tribes with gods
 
 function read() {
   try {

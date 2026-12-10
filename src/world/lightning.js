@@ -13,6 +13,19 @@ const frac = (v) => v - Math.floor(v);
 // Deterministic per-strike jitter (no Math.random in the render path).
 const hash = (a, b) => frac(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
 
+// A strike can only whiten what it lights, so it has less room to show in pale
+// rain haze than in a dark storm. Lighter haze gets a bigger cloud-top glow:
+// 1 at storm haze, up to 1.45 at rain haze. The two ends are the linear
+// luminance of the haze colours in WEATHER (0x5d6b82 and 0x9fb0c4), so the glow
+// grows in step with how pale the haze has become.
+const HAZE_DARK = 0.145;
+const HAZE_LIGHT = 0.422;
+function orbitalFlashGain(cloudCol) {
+  const lin = cloudCol.r * 0.3 + cloudCol.g * 0.59 + cloudCol.b * 0.11;
+  const pale = Math.min(1, Math.max(0, (lin - HAZE_DARK) / (HAZE_LIGHT - HAZE_DARK)));
+  return 1 + pale * 0.45;
+}
+
 export function createLightning(scene, maxRadius) {
   const positions = new Float32Array(STRIKES * SEGS * 2 * 3);
   const geo = new THREE.BufferGeometry();
@@ -66,7 +79,10 @@ export function createLightning(scene, maxRadius) {
 
   // spaceT: 0 at ground level, 1 at full orbital pull-back. The cloud-top glow
   // grows and brightens with it, because the bolt under the clouds shrinks.
-  function update(strikes, spaceT = 0) {
+  // cloudCol: the current cloud colour, which sets how hard a flash must push
+  // to stand out of the haze.
+  function update(strikes, spaceT = 0, cloudCol = null) {
+    const flashGain = cloudCol ? orbitalFlashGain(cloudCol) : 1;
     let v = 0;
     const count = Math.min(strikes.length, STRIKES);
     for (let k = 0; k < count; k++) {
@@ -105,6 +121,8 @@ export function createLightning(scene, maxRadius) {
         px = x; py = y; pz = z;
       }
 
+      // The surface glows stay ground-sized: from orbit the cloud veil covers
+      // them and the cloud-top glow below carries the strike.
       glow.visible = true;
       glow.position.copy(dir).multiplyScalar(STRIKE_RADIUS + 0.012);
       glow.scale.setScalar(0.2 + 0.16 * flicker);
@@ -112,10 +130,11 @@ export function createLightning(scene, maxRadius) {
 
       // Light spilling onto the cloud tops above the strike. Kept faint at
       // ground level so it reads as sky glow, not a floating ball.
+      const orbit = spaceT * flashGain;
       top.visible = true;
       top.position.copy(dir).multiplyScalar(cloudTopR);
-      top.scale.setScalar(0.12 + 0.1 * flicker + 0.16 * spaceT);
-      top.material.opacity = fade * fade * (0.18 + 0.6 * spaceT);
+      top.scale.setScalar(0.12 + 0.1 * flicker + 0.5 * orbit);
+      top.material.opacity = Math.min(1, fade * fade * (0.18 + 0.8 * orbit));
     }
     for (let k = count; k < glows.length; k++) {
       glows[k].visible = false;

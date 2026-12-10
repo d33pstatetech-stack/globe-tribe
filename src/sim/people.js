@@ -26,6 +26,7 @@ export function createPeople(scene, terrain) {
   const speed = new Float32Array(CAP);   // radians/second
   const turn = new Float32Array(CAP);
   const bob = new Float32Array(CAP);     // walk phase
+  const tribeOf = new Uint8Array(CAP);  // which tribe owns each person
   let count = 0;
   let toolsEquipped = false;
 
@@ -68,10 +69,13 @@ export function createPeople(scene, terrain) {
     for (const m of partMeshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
 
-  function spawn(dir, elevVal) {
+  // tribeId groups people into tribes; hueBase gives each tribe its own
+  // clothes colour, so tribes read apart on the globe.
+  function spawn(dir, elevVal, tribeId = 0, hueBase = 0.07) {
     if (count >= CAP) return -1;
     const i = count++;
     const i3 = i * 3;
+    tribeOf[i] = tribeId;
     pos[i3] = dir.x; pos[i3 + 1] = dir.y; pos[i3 + 2] = dir.z;
     prevPos[i3] = dir.x; prevPos[i3 + 1] = dir.y; prevPos[i3 + 2] = dir.z;
     randomTangent(dir, T.vel);
@@ -82,7 +86,8 @@ export function createPeople(scene, terrain) {
     bob[i] = rand() * Math.PI * 2;
     elev[i] = prevElev[i] = elevVal !== undefined ? elevVal : terrain.sampleElevation(dir.x, dir.y, dir.z);
 
-    const hue = randRange(0.02, 0.12), sat = randRange(0.35, 0.6), lit = randRange(0.22, 0.4);
+    // Bright, saturated clothes so a tribe reads as one colour, even from orbit.
+    const hue = hueBase + randRange(-0.015, 0.015), sat = randRange(0.6, 0.82), lit = randRange(0.38, 0.52);
     T.col.setHSL(hue, sat, lit);
     bodyMesh.setColorAt(i, T.col);
     T.col.setHSL(randRange(0.05, 0.1), randRange(0.3, 0.55), randRange(0.35, 0.62));
@@ -102,10 +107,6 @@ export function createPeople(scene, terrain) {
     markColorsDirty();
   }
 
-  function removeLast() {
-    if (count > 0) count--;
-  }
-
   function removeAt(index) {
     if (index < 0 || index >= count) return;
     const last = count - 1;
@@ -119,6 +120,7 @@ export function createPeople(scene, terrain) {
       }
       elev[index] = elev[last]; prevElev[index] = prevElev[last];
       speed[index] = speed[last]; turn[index] = turn[last]; bob[index] = bob[last];
+      tribeOf[index] = tribeOf[last];
       copyColors(last, index);
     }
     count--;
@@ -129,18 +131,38 @@ export function createPeople(scene, terrain) {
     return out.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
   }
 
-  function countNear(dir, dotLimit) {
+  // Counts people near a direction. tribeId -1 counts every tribe.
+  function countNear(dir, dotLimit, tribeId = -1) {
     const ang = Math.acos(Math.max(-1, Math.min(1, dotLimit)));
     let n = 0;
     grid.queryRadius(dir.x, dir.y, dir.z, ang, (i) => {
+      if (tribeId >= 0 && tribeOf[i] !== tribeId) return;
       const i3 = i * 3;
       if (pos[i3] * dir.x + pos[i3 + 1] * dir.y + pos[i3 + 2] * dir.z > dotLimit) n++;
     });
     return n;
   }
 
-  // Fixed-step simulation. spot: unit Vector3 search target or null.
-  function step(dt, spot) {
+  function countOf(tribeId) {
+    let n = 0;
+    for (let i = 0; i < count; i++) if (tribeOf[i] === tribeId) n++;
+    return n;
+  }
+
+  // Removes up to n people of one tribe (raids, quakes, famine).
+  function removeFrom(tribeId, n) {
+    let left = n;
+    for (let i = count - 1; i >= 0 && left > 0; i--) {
+      if (tribeOf[i] !== tribeId) continue;
+      removeAt(i);
+      left--;
+    }
+    return n - left;
+  }
+
+  // Fixed-step simulation. spots: one unit Vector3 search target per tribe
+  // (index = tribe id), or null. Each person walks toward its own tribe's spot.
+  function step(dt, spots) {
     prevPos.set(pos.subarray(0, count * 3));
     prevElev.set(elev.subarray(0, count));
     const guideK = 1 - Math.exp(-dt * 5.5);
@@ -148,6 +170,7 @@ export function createPeople(scene, terrain) {
 
     for (let i = 0; i < count; i++) {
       const i3 = i * 3;
+      const spot = spots ? spots[tribeOf[i]] : null;
       T.n.set(pos[i3], pos[i3 + 1], pos[i3 + 2]);
       T.vel.set(vel[i3], vel[i3 + 1], vel[i3 + 2]);
       T.face.set(face[i3], face[i3 + 1], face[i3 + 2]);
@@ -264,22 +287,15 @@ export function createPeople(scene, terrain) {
   function equipStoneTools() { toolsEquipped = true; toolMesh.material = stoneToolMat; }
   function equipMetalTools() { toolsEquipped = true; toolMesh.material = metalToolMat; }
 
-  // The tribe starts together on the first large island.
-  {
-    const startDir = new THREE.Vector3();
-    for (let i = 0; i < 40; i++) {
-      const e = terrain.pointNearLand(terrain.largeIslands[0].c, 0.3, 0.2, startDir);
-      spawn(startDir, e);
-    }
-    grid.rebuild(pos, count);
-  }
+  // People are spawned per tribe by sim/tribes.js after the world is built.
 
   return {
     get count() { return count; },
     capacity: CAP,
     spawn,
-    removeLast,
     removeAt,
+    removeFrom,
+    countOf,
     getPosition,
     countNear,
     step,

@@ -2,6 +2,24 @@ import * as THREE from 'three';
 import { rand } from '../core/rng.js';
 import { T, UP } from '../core/shared.js';
 import { WORLD_R, LAND_THRESHOLD, radiusForElev } from './terrain.js';
+// Filled disc with a soft edge, drawn here so the village markers need no
+// helper from another module. Normal blending keeps the tribe colour readable
+// over bright land and cloud.
+function makeDotTexture(size = 128) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.55, 'rgba(255,255,255,1)');
+  g.addColorStop(0.78, 'rgba(255,255,255,0.55)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 // Huts, boats, and the search marker share geometries/materials (created
 // once). Boat bobbing and arrow pulsing are visual-only, updated per frame.
@@ -132,7 +150,35 @@ export function createStructures(scene, terrain) {
   scene.add(searchArrow);
   const marker = { spot: new THREE.Vector3(), radius: 1, active: false };
 
+  // ---- village beacons: one coloured dot per tribe, drawn above the clouds so
+  // each tribe shows on its own land mass from orbit. Hidden at ground level.
+  const villages = [];
+  // Markers sit on the ground so they line up with the village, and skip the
+  // depth test so no hill or cloud hides them. Far-side markers are faded out
+  // by hand instead (see updateVisuals), so they never show through the globe.
+  const BEACON_R = WORLD_R + 0.02;
+  const dotTex = makeDotTexture();
+  const _camDir = new THREE.Vector3();
+  function addVillageBeacon(dir, color) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: dotTex, color, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+    }));
+    sprite.visible = false;
+    sprite.renderOrder = 6;
+    sprite.position.copy(dir).setLength(BEACON_R);
+    scene.add(sprite);
+    villages.push({ sprite, dir: dir.clone() });
+    return villages.length - 1;
+  }
+  // The first beacon belongs to the player, and marks the player's village.
+  // The search marker sits on that same village, so one call moves both and a
+  // restored spot can never leave the beacon behind.
   function setSearchMarker(dir) {
+    const mine = villages[0];
+    if (mine) {
+      mine.dir.copy(dir).normalize();
+      mine.sprite.position.copy(mine.dir).setLength(BEACON_R);
+    }
     marker.spot.copy(dir).normalize();
     const e = terrain.sampleElevation(marker.spot.x, marker.spot.y, marker.spot.z);
     marker.radius = radiusForElev(e);
@@ -142,8 +188,23 @@ export function createStructures(scene, terrain) {
     searchArrow.quaternion.setFromUnitVectors(UP, marker.spot);
   }
 
-  function updateVisuals(dt, time) {
-    void dt;
+  function updateVisuals(time, spaceT, camDist, camPos) {
+    // Beacons appear once the camera is well above the ground, and pulse a
+    // little so they read as villages rather than dirt. Size follows the
+    // camera distance, so a beacon keeps roughly the same size on screen as
+    // the player pulls back to orbit and the planet shrinks.
+    const beaconK = Math.max(0, Math.min(1, (spaceT - 0.1) / 0.6));
+    _camDir.copy(camPos).normalize();
+    for (const v of villages) {
+      // Near-side markers are full strength; markers on the far side stay dim
+      // but visible, so the whole tribe map reads in one look from orbit.
+      const facing = v.dir.dot(_camDir);
+      const near = Math.max(0, Math.min(1, (facing + 0.2) / 0.7));
+      const pulse = 0.85 + 0.15 * Math.sin(time * 2.2);
+      v.sprite.visible = beaconK > 0.01;
+      v.sprite.material.opacity = beaconK * (0.38 + 0.62 * near) * pulse;
+      v.sprite.scale.setScalar((0.004 + 0.017 * beaconK) * camDist);
+    }
     if (marker.active) {
       searchArrow.scale.setScalar(1 + Math.sin(time * 3) * 0.12);
       searchArrow.position.copy(marker.spot)
@@ -163,5 +224,5 @@ export function createStructures(scene, terrain) {
     }
   }
 
-  return { placeHut, placeBoat, setSearchMarker, updateVisuals };
+  return { placeHut, placeBoat, setSearchMarker, addVillageBeacon, updateVisuals };
 }

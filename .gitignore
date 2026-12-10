@@ -2,3 +2,6 @@
 Thumbs.db
 node_modules/
 *.log
+# Local verification screenshots, not part of the game.
+shots/
+artifacts/
