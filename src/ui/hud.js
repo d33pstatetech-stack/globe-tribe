@@ -126,6 +126,22 @@ export function createHud({ tribes, weather, people }) {
   }
 
   const playerPanel = document.getElementById('panel');
+  const panelBody = document.getElementById('panelBody');
+
+  // ---- Panel collapse: a thin rail keeps the planet in view on a phone ----
+  // The rows are only hidden, not removed, so the rail still scrolls and the
+  // panel opens at the same place. The button says what it does.
+  const panelToggle = document.getElementById('panelToggle');
+  if (playerPanel && panelBody && panelToggle) {
+    panelToggle.addEventListener('click', () => {
+      const collapsed = !playerPanel.classList.contains('collapsed');
+      playerPanel.classList.toggle('collapsed', collapsed);
+      panelToggle.setAttribute('aria-expanded', String(!collapsed));
+      const label = collapsed ? 'Show the tribe panel' : 'Hide the tribe panel';
+      panelToggle.setAttribute('aria-label', label);
+      panelToggle.title = label;
+    });
+  }
 
   // ---- Viewed village: a rival's numbers, opened by a click on its beacon ----
   // null means the panel shows only the player's tribe, as it always does.
@@ -148,7 +164,7 @@ export function createHud({ tribes, weather, people }) {
     const t = tribes.list[id];
     viewed = t && t.state.id !== st.id ? t : null;
     // The section sits at the top of the panel; show it without a scroll hunt.
-    if (viewed) playerPanel.scrollTop = 0;
+    if (viewed && panelBody) panelBody.scrollTop = 0;
     render();
   }
 

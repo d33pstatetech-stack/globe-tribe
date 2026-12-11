@@ -7,7 +7,9 @@ export function createEngine(focusDir) {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  // A little brighter than the physical default: at ground level the island
+  // used to read as dusk rather than daylight.
+  renderer.toneMappingExposure = 1.32;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   document.body.appendChild(renderer.domElement);
@@ -29,8 +31,6 @@ export function createControls(camera, domElement, minDistance, maxDistance) {
   controls.rotateSpeed = 0.55;
   controls.minDistance = minDistance;
   controls.maxDistance = maxDistance;
-  // Slow drift used at orbit scale so the planet reads as spinning.
-  controls.autoRotateSpeed = 0.5;
   return controls;
 }
 
@@ -59,7 +59,7 @@ export function createCameraDirector(camera, controls) {
     toDist = distance;
     t = 0;
     flying = true;
-    controls.enabled = false; // main.js owns autoRotate
+    controls.enabled = false; // main.js drives the slow turn
   }
 
   function cancel() {

@@ -39,12 +39,48 @@
 
     #panel {
       position: fixed; top: 12px; right: 12px; z-index: 10;
-      width: 248px; max-height: calc(100dvh - 24px); overflow-y: auto;
+      width: 248px; max-height: calc(100dvh - 24px); overflow: hidden;
+      display: flex; flex-direction: column;
       font-size: 13px; padding: 12px 14px; pointer-events: auto; line-height: 1.5;
+      /* A finger pinch on the card scrolls it; it must not zoom the page. */
+      touch-action: pan-y;
+    }
+    /* The rows scroll, not the card: the collapse button stays in reach. */
+    #panelBody {
+      flex: 1 1 auto; min-height: 0; overflow-y: auto;
       scrollbar-width: thin; scrollbar-color: rgba(160,195,255,0.3) transparent;
     }
-    #panel::-webkit-scrollbar { width: 6px; }
-    #panel::-webkit-scrollbar-thumb { background: rgba(160,195,255,0.3); border-radius: 3px; }
+    #panelBody::-webkit-scrollbar { width: 6px; }
+    #panelBody::-webkit-scrollbar-thumb { background: rgba(160,195,255,0.3); border-radius: 3px; }
+
+    /* The button sits in its own band, so the scrolling rows never slide
+       under it. */
+    #panelHead { flex: 0 0 auto; display: flex; justify-content: flex-end; margin: 0 0 6px; }
+    #panelToggle {
+      position: static;
+      width: 24px; height: 24px; padding: 0;
+      font: inherit; font-size: 15px; color: var(--text);
+      background: rgba(160, 195, 255, 0.12);
+      border: 1px solid rgba(160, 195, 255, 0.28); border-radius: 8px;
+      pointer-events: auto; cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    #panelToggle:hover { background: rgba(160, 195, 255, 0.22); }
+    #panelToggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    #panelToggle::before { content: '\203A'; display: block; line-height: 1; }
+
+    /* Collapsed: a thin rail. The rows stay laid out and the rail keeps its
+       scroll, so a swipe there still moves the panel and the place is kept
+       when it opens again. */
+    #panel.collapsed { width: 40px; padding: 12px 4px; }
+    /* Rows keep their width, so the rail scrolls to the same place and the
+       panel opens where it was. */
+    #panel.collapsed #panelBody { visibility: hidden; width: 220px; }
+    #panel.collapsed #panelHead {
+      position: absolute; top: 8px; right: 4px; left: 4px;
+      margin: 0; justify-content: center;
+    }
+    #panel.collapsed #panelToggle::before { content: '\2039'; }
     #panel h2 {
       margin: 0 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.14em;
       text-transform: uppercase; color: #fff;
@@ -130,7 +166,11 @@
     #hint {
       position: fixed; bottom: 12px; left: 12px; z-index: 10; max-width: 360px;
       font-size: 12px; color: #b9d2ea; padding: 10px 14px; pointer-events: none; line-height: 1.5;
+      touch-action: pan-y;
     }
+    /* The short text shows only on a short screen, where the full card would
+       cover the top of the planet. */
+    #hintShort { display: none; }
     #hint .key { color: #fff; font-weight: 600; }
     #sound {
       display: inline-block; margin-top: 8px; padding: 4px 10px;
@@ -146,6 +186,10 @@
       color: #eaffea; border-color: rgba(159, 232, 168, 0.5);
       background: rgba(159, 232, 168, 0.16);
     }
+    /* First-run note: the thunder button is easy to miss. The arrow points
+       back at it, and the note goes away once the player has seen it. */
+    #soundHint { font-size: 12px; color: var(--accent); line-height: 1.3; margin-left: 8px; }
+    #soundHint::before { content: '\25C0'; margin-right: 5px; font-size: 9px; vertical-align: 1px; }
 
     #loading {
       position: fixed; inset: 0; z-index: 50;
@@ -161,16 +205,47 @@
       animation: spin 900ms linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    @media (max-height: 400px) {
+      #hintLong { display: none; }
+      #hintShort { display: inline; }
+      #hint { font-size: 11px; padding: 8px 12px; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       #loading .spinner { animation-duration: 2.4s; }
       #loading { transition-duration: 150ms; }
     }
 
-    @media (max-width: 640px) {
+    /* A narrow phone, or a phone held sideways: the card moves to the bottom
+       edge and the hint bar to the top, so the middle band stays free. */
+    @media (max-width: 640px), (max-height: 520px) {
       #info { display: none; }
-      #panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 42dvh;
+      /* A shorter sheet leaves the middle of the screen to the planet. */
+      #panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 32dvh;
                border-radius: 14px 14px 0 0; }
+      /* Names are a tap target, so they are bigger on a phone. */
+      #labels .v { font-size: 12px; }
+      #panelToggle::before { content: '\25BE'; }
+      /* On a phone the panel is a bottom sheet, so the thin strip is a bar. */
+      #panel.collapsed { top: auto; bottom: 0; right: 0; left: 0; width: auto;
+                         height: 42px; max-height: 42px; padding: 8px 12px; }
+      #panel.collapsed #panelHead { top: 50%; right: 12px; left: auto;
+                                    justify-content: flex-end; transform: translateY(-50%); }
+      #panel.collapsed #panelToggle::before { content: '\25B4'; }
       #hint { bottom: auto; top: 12px; left: 12px; right: 12px; max-width: none; font-size: 12px; }
+    }
+
+    /* A short screen: a lower sheet leaves the planet its room. The rows still
+       scroll, and the sheet still collapses to its bar. */
+    @media (max-height: 520px) {
+      #panel { max-height: 24dvh; padding: 10px 12px; }
+      #panelHead { margin-bottom: 2px; }
+      #panel h2 { margin-bottom: 5px; }
+      #panelBody { line-height: 1.35; }
+      /* The hint text and the thunder button share one row, so the card takes
+         less room from the top of the screen. */
+      #hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+      #sound { margin-top: 0; }
     }
   </style>
 </head>
@@ -188,6 +263,11 @@
   <div id="labels" aria-hidden="true"></div>
 
   <div id="panel" class="glass">
+    <div id="panelHead">
+      <button id="panelToggle" type="button" aria-expanded="true" aria-controls="panelBody"
+              aria-label="Hide the tribe panel" title="Hide the tribe panel"></button>
+    </div>
+    <div id="panelBody">
     <div id="focus" hidden>
       <h2 class="sec">Village <span id="focusName"></span></h2>
       <div id="focusRows"></div>
@@ -218,14 +298,17 @@
     </div>
     <div id="tech" role="group" aria-label="Technology tree"></div>
     <div id="research" aria-live="polite"></div>
+    </div>
   </div>
 
   <div id="hint" class="glass">
-    <span class="key">Click the ground</span> to send your tribe to search a place.
+    <span id="hintShort">Tap to search. Pinch to orbit, then tap the planet to drop down. Tap a name to visit.</span>
+    <span id="hintLong"><span class="key">Click the ground</span> to send your tribe to search a place.
     <span class="key">Click a tech</span> to steer research toward it.
     <span class="key">Use mana</span> for a Bless or a Quake, and set your tribe to fight or trade.
-          <span class="key">Zoom out</span> to orbit, then click anywhere on the planet to drop back down there. Each village shows its name there; click a name to visit that tribe. A faded name sits on the far side of the planet.
+          <span class="key">Zoom out</span> to orbit, then click anywhere on the planet to drop back down there. Each village shows its name there; click a name to visit that tribe. A faded name sits on the far side of the planet.</span>
     <button id="sound" type="button" aria-pressed="false">Thunder off</button>
+    <span id="soundHint" role="note" hidden>Storms have thunder. Click here to hear it.</span>
   </div>
 
   <noscript>

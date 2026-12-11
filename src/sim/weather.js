@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { rand, randRange, randomDirectionInto } from '../core/rng.js';
 
 export const SEASONS = [
-  { key: 'spring', label: 'Spring', sun: 0xffffff, tint: new THREE.Color(0xffffff), foliage: new THREE.Color(0x3e7d35), growth: 1.0 },
-  { key: 'summer', label: 'Summer', sun: 0xfff2c8, tint: new THREE.Color(0xfff6d8), foliage: new THREE.Color(0x437d2e), growth: 0.9 },
-  { key: 'autumn', label: 'Autumn', sun: 0xffcf9a, tint: new THREE.Color(0xffe0bb), foliage: new THREE.Color(0xb06a28), growth: 0.85 },
-  { key: 'winter', label: 'Winter', sun: 0xd8e6ff, tint: new THREE.Color(0xdfeaff), foliage: new THREE.Color(0x4d6a58), growth: 0.5 },
+  { key: 'spring', label: 'Spring', sun: 0xffffff, tint: new THREE.Color(0xffffff), foliage: new THREE.Color(0x4f9a43), growth: 1.0 },
+  { key: 'summer', label: 'Summer', sun: 0xfff2c8, tint: new THREE.Color(0xfff6d8), foliage: new THREE.Color(0x529a3c), growth: 0.9 },
+  { key: 'autumn', label: 'Autumn', sun: 0xffcf9a, tint: new THREE.Color(0xffe0bb), foliage: new THREE.Color(0xc47f36), growth: 0.85 },
+  { key: 'winter', label: 'Winter', sun: 0xd8e6ff, tint: new THREE.Color(0xdfeaff), foliage: new THREE.Color(0x5e8070), growth: 0.5 },
 ];
 export const WEATHER = {
   // rain: streak count, rainOpacity: streak alpha, fallSpeed: streak fall rate,
   // strikeRate/flashRate: lightning bolts and light flashes per second.
-  sunny: { label: 'Sunny', sunInt: 2.1, ambInt: 0.6, rain: 0, rainOpacity: 0, fallSpeed: 0, strikeRate: 0, flashRate: 0, bg: 0x0a1024, wind: 0.15, cloudOp: 0.42, cloudCol: 0xffffff },
-  rainy: { label: 'Rainy', sunInt: 1.0, ambInt: 0.45, rain: 800, rainOpacity: 0.65, fallSpeed: 0.35, strikeRate: 0.16, flashRate: 0.1, bg: 0x080c16, wind: 0.5, cloudOp: 0.78, cloudCol: 0x9fb0c4 },
-  storm: { label: 'Stormy', sunInt: 0.7, ambInt: 0.34, rain: 1400, rainOpacity: 0.85, fallSpeed: 0.6, strikeRate: 0.55, flashRate: 0.35, bg: 0x05070d, wind: 1.0, cloudOp: 0.95, cloudCol: 0x5d6b82 },
+  sunny: { label: 'Sunny', sunInt: 2.1, ambInt: 0.9, rain: 0, rainOpacity: 0, fallSpeed: 0, strikeRate: 0, flashRate: 0, bg: 0x0a1024, wind: 0.15, cloudOp: 0.42, cloudCol: 0xffffff },
+  rainy: { label: 'Rainy', sunInt: 1.15, ambInt: 0.85, rain: 800, rainOpacity: 0.65, fallSpeed: 0.35, strikeRate: 0.16, flashRate: 0.1, bg: 0x080c16, wind: 0.5, cloudOp: 0.78, cloudCol: 0x9fb0c4 },
+  storm: { label: 'Stormy', sunInt: 0.85, ambInt: 0.8, rain: 1400, rainOpacity: 0.85, fallSpeed: 0.6, strikeRate: 0.55, flashRate: 0.35, bg: 0x05070d, wind: 1.0, cloudOp: 0.95, cloudCol: 0x5d6b82 },
 };
 // Seconds a lightning flash lasts. The renderer (world/sky.js) fades its own
 // copy of this in real frame time, so the peak does not depend on frame rate.

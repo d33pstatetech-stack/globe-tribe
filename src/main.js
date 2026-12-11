@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { readSave, writeSave } from './core/save.js';
 import { getWorldSeed } from './core/rng.js';
 import { createEngine, createControls, createCameraDirector, updateCameraClip } from './render/engine.js';
-import { clamp01 } from './core/shared.js';
+import { clamp01, UP } from './core/shared.js';
 import { createQualityManager } from './render/quality.js';
 import { createTerrain, LARGE_ISLANDS, LAND_THRESHOLD } from './world/terrain.js';
 import { createSky } from './world/sky.js';
@@ -26,11 +26,37 @@ import { createVillageLabels } from './ui/labels.js';
 const { renderer, scene, camera } = createEngine(LARGE_ISLANDS[0].c);
 const terrain = createTerrain(scene);
 // Ground level sits just above the tallest peaks; the far end is an orbital
-// view with the whole planet small in the frame.
+// view with the whole planet in the frame and a readable haze rim.
 const GROUND_DIST = terrain.maxRadius + 0.25;
-const SPACE_DIST = 24;
+// A fixed orbit distance leaves the planet small on a short phone screen, so
+// the far end follows the room on screen: the planet grows until its names
+// just fit in the clear space around it. Twelve stays the widest pull-back.
+const MAX_SPACE_DIST = 12;
+const NAME_ROOM = 30; // pixels a village name needs past the planet edge
+
+// How far the camera must sit for the ground disc to fit the clear space.
+// Only a short screen pulls the planet in closer; every other shape keeps the
+// wide view it had. There the hint bar is at the top and the tribe sheet at
+// the bottom, both the full width, so only their inner edges set the room.
+function spaceDistance(width, height) {
+  if (height >= 520) return MAX_SPACE_DIST;
+  const top = document.getElementById('hint').getBoundingClientRect().bottom;
+  const bottom = document.getElementById('panel').getBoundingClientRect().top;
+  const clear = Math.min(height / 2 - top, bottom - height / 2, width / 2);
+  const radiusPx = Math.max(18, clear - NAME_ROOM);
+  const fovTan = Math.tan((camera.fov * Math.PI) / 360);
+  const dist = (terrain.maxRadius * height) / (2 * radiusPx * fovTan);
+  return Math.min(MAX_SPACE_DIST, Math.max(GROUND_DIST + 0.6, dist));
+}
+
+let SPACE_DIST = spaceDistance(window.innerWidth, window.innerHeight);
+// Slow orbit turn, in radians per second: one full turn in about two minutes.
+const ORBIT_TURN = 0.05;
 let spaceT = 0; // 0 at ground level, 1 at full orbital pull-back
 const controls = createControls(camera, renderer.domElement, GROUND_DIST, SPACE_DIST);
+let orbitDragging = false;
+controls.addEventListener('start', () => { orbitDragging = true; });
+controls.addEventListener('end', () => { orbitDragging = false; });
 const director = createCameraDirector(camera, controls);
 const sky = createSky(scene, terrain.maxRadius, LARGE_ISLANDS[0].c);
 sky.starMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
@@ -69,7 +95,7 @@ structures.setSearchMarker(playerTribe.state.searchSpot);
 // One coloured beacon per tribe, so all four villages show from orbit. The
 // first one belongs to the player and follows the search marker.
 for (const t of tribes.list) structures.addVillageBeacon(t.state.searchSpot, t.state.color);
-// Village names beside those beacons, and the screen spots the click needs.
+// Village names beside those beacons, and the screen spots a tap needs.
 const labels = createVillageLabels({ list: tribes.list });
 
 // ---------- Save/load: a reload keeps the world the player left ----------
@@ -143,6 +169,7 @@ function setSound(on, save) {
 soundBtn.addEventListener('click', () => {
   pendingOn = false;
   setSound(!isOn, true);
+  hideSoundHint();
 });
 
 try { pendingOn = localStorage.getItem(THUNDER_PREF) === 'on'; } catch { /* nothing saved */ }
@@ -158,6 +185,31 @@ if (pendingOn) {
   };
   window.addEventListener('pointerdown', resume, true);
   window.addEventListener('keydown', resume, true);
+}
+
+// ---------- First-run hint: point at the thunder button ----------
+// Many players never find the sound button. A short note sits beside it on the
+// first visit, then goes away for good: on the first click, or after a while.
+const SOUND_HINT_KEY = 'globeTribe.soundHintSeen';
+const SOUND_HINT_SECONDS = 15;
+const soundHint = document.getElementById('soundHint');
+let soundHintTimer = 0;
+
+function hideSoundHint() {
+  if (soundHintTimer) {
+    clearTimeout(soundHintTimer);
+    soundHintTimer = 0;
+  }
+  if (soundHint) soundHint.hidden = true;
+  // Storage can be blocked (private mode); the note just shows again then.
+  try { localStorage.setItem(SOUND_HINT_KEY, 'on'); } catch { /* not saved */ }
+}
+
+let soundHintSeen = false;
+try { soundHintSeen = localStorage.getItem(SOUND_HINT_KEY) === 'on'; } catch { /* nothing saved */ }
+if (soundHint && !soundHintSeen && !pendingOn) {
+  soundHint.hidden = false;
+  soundHintTimer = setTimeout(hideSoundHint, SOUND_HINT_SECONDS * 1000);
 }
 
 const quality = createQualityManager({
@@ -256,7 +308,13 @@ renderer.setAnimationLoop(() => {
   // layers and lets the planet slowly turn while the player is out in space.
   const camDist = camera.position.length();
   spaceT = clamp01((camDist - GROUND_DIST - 0.5) / (SPACE_DIST - GROUND_DIST - 0.5));
-  controls.autoRotate = spaceT > 0.2 && !director.flying;
+  // The slow planet turn is applied here, in real time, and not through
+  // controls.autoRotate: that adds a fixed angle per update, so on a slow
+  // machine the planet would look frozen and on a fast one it would race.
+  if (spaceT > 0.2 && !director.flying && !orbitDragging) {
+    camera.position.applyAxisAngle(UP, ORBIT_TURN * dt);
+    camera.lookAt(0, 0, 0);
+  }
   // Shadows are ground detail; past the halfway zoom they only cost a depth pass.
   quality.shadowsAllowed = spaceT < 0.45;
   updateCameraClip(camera, camDist, terrain.maxRadius);
@@ -300,12 +358,13 @@ renderer.setAnimationLoop(() => {
       get ms() { return avgMs; },
       get dist() { return camera.position.length(); },
       get spaceT() { return spaceT; },
+      get spaceDist() { return SPACE_DIST; },
+      get planetPx() { return (terrain.maxRadius / (camera.position.length() * Math.tan((camera.fov * Math.PI) / 360))) * (window.innerHeight / 2); },
       get level() { return quality.level; },
       get dpr() { return renderer.getPixelRatio(); },
       get calls() { return renderer.info.render.calls; },
       get tris() { return renderer.info.render.triangles; },
       get links() { return tribes.links.map((l) => l.kind); },
-      get beacons() { return labels.spots(); },
     };
   }
 
@@ -323,4 +382,11 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   sky.starMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+  // A new window shape moves the free space, so the orbit end moves with it.
+  SPACE_DIST = spaceDistance(window.innerWidth, window.innerHeight);
+  controls.maxDistance = SPACE_DIST;
+  if (camera.position.length() > SPACE_DIST) {
+    camera.position.setLength(SPACE_DIST);
+    controls.update();
+  }
 });

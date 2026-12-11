@@ -59,7 +59,9 @@ export function createSky(scene, maxRadius, focusDir) {
   const sunBaseDir = focusDir.clone().multiplyScalar(1.4)
     .add(new THREE.Vector3(0.55, 0.75, 1.1)).normalize();
 
-  const hemi = new THREE.HemisphereLight(0xbdd7ff, 0x3a2d1e, 0.55);
+  // The ground bounce is warm and not too dark: the shadow side of a tree
+  // must still read as green, not as a black shape.
+  const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6b5a44, 0.55);
   scene.add(hemi);
 
   const sun = new THREE.DirectionalLight(0xffffff, 2.0);
@@ -77,16 +79,22 @@ export function createSky(scene, maxRadius, focusDir) {
   scene.add(sun);
   scene.add(sun.target);
 
-  const fill = new THREE.DirectionalLight(0x88aaff, 0.3);
+  const fill = new THREE.DirectionalLight(0x9cc0ff, 0.45);
   fill.position.copy(sunBaseDir).multiplyScalar(-5);
   scene.add(fill);
 
+  // Kept well beyond the orbital camera distance (24): a nearer sprite would
+  // sit between the camera and the planet and smear across the whole screen.
+  const SUN_SPRITE_DIST = 90;
+  // Sized per frame so the glow keeps the same apparent size on screen as the
+  // camera pulls back; the old near sprite grew to half the screen up there.
+  const SUN_SPRITE_SIZE = 27;
   const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
     map: makeGlowTexture(), color: 0xffeeaa, transparent: true,
     opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
-  sunSprite.position.copy(sunBaseDir).multiplyScalar(18);
-  sunSprite.scale.set(5, 5, 1);
+  sunSprite.position.copy(sunBaseDir).multiplyScalar(SUN_SPRITE_DIST);
+  sunSprite.scale.set(SUN_SPRITE_SIZE, SUN_SPRITE_SIZE, 1);
   scene.add(sunSprite);
 
   // ---- Stars: shader points with per-star size/colour/twinkle ----
@@ -264,7 +272,9 @@ export function createSky(scene, maxRadius, focusDir) {
       .applyAxisAngle(UP, Math.sin(time * 0.026) * 0.4)
       .applyAxisAngle(X_AXIS, Math.sin(time * 0.017 + 1.3) * 0.1);
     sun.position.copy(_sunDir).multiplyScalar(6);
-    sunSprite.position.copy(_sunDir).multiplyScalar(18);
+    sunSprite.position.copy(_sunDir).multiplyScalar(SUN_SPRITE_DIST);
+    const sunSize = SUN_SPRITE_SIZE - 4 * spaceT;
+    sunSprite.scale.set(sunSize, sunSize, 1);
     fill.position.copy(_sunDir).multiplyScalar(-5);
 
     const season = w.currentSeason;
@@ -277,16 +287,20 @@ export function createSky(scene, maxRadius, focusDir) {
     sun.intensity = w.sunInt + flashAmt * 2.2;
     sun.color.setHex(season.sun);
     hemi.intensity = w.ambInt + flashAmt * 0.8 + spaceT * 0.4;
-    hemi.color.setHex(w.state === 'storm' ? 0x7787b8 : 0xbdd7ff);
-    hemi.groundColor.setHex(w.state === 'storm' ? 0x1c222e : 0x3a2d1e);
-    fill.intensity = 0.3 + spaceT * 0.22;
+    hemi.color.setHex(w.state === 'storm' ? 0x9fb2cc : 0xcfe4ff);
+    hemi.groundColor.setHex(w.state === 'storm' ? 0x5f5748 : 0x6b5a44);
+    fill.intensity = 0.45 + spaceT * 0.22;
     sunSprite.visible = w.state !== 'storm';
     sunSprite.material.color.setHex(season.sun);
     scene.background.copy(w.bg);
 
     mats.globeMat.color.lerp(season.tint, 1 - Math.exp(-dt * 0.4));
     mats.foliageMat.color.lerp(season.foliage, 1 - Math.exp(-dt * 0.5));
-    cloudMat.opacity = Math.min(1, w.cloudOp + flashAmt * 0.18);
+    // The cloud shell sits just above the ground, so from close up it would
+    // veil the whole island in grey. Keep it faint down there and bring it in
+    // fully as the camera pulls back.
+    const nearGround = 0.35 + 0.65 * Math.min(1, spaceT * 2.5);
+    cloudMat.opacity = Math.min(1, (w.cloudOp + flashAmt * 0.18) * nearGround);
     cloudMat.color.copy(w.cloudCol).lerp(WHITE, flashAmt * 0.5);
 
     // Orbital atmosphere: hazy cloud veil plus limb scattering, scaled by how

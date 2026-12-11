@@ -9,7 +9,7 @@ import { WORLD_R } from '../world/terrain.js';
 // on bare land.
 const BEACON_R = WORLD_R + 0.02;
 const HIT_PX = 20;          // a tap this close to a beacon counts as on it
-const NAME_PAD = 4;         // a tap this far past the text still counts
+const NAME_PAD = 8;         // a tap this far past the text still counts (a finger)
 const SHOW_ABOVE = 0.18;    // spaceT needed before names appear with beacons
 const GAP = 10;             // pixels between a beacon and its name
 const EDGE = 6;             // keep names this far from the screen edge
@@ -59,9 +59,11 @@ export function createVillageLabels({ list, container }) {
     items.push({ el, tribe: t, on: false, far: false, x: 0, y: 0, w: 46, h: 14, box: null });
   }
 
-  // The text never changes, so its size is measured once. Each label is shown
+  // The text never changes, but the font does: it is bigger on a phone. So the
+  // size is measured again when the window size changes. Each label is shown
   // for the measure and hidden again: a hidden div reports no size.
-  if (root) {
+  function measure() {
+    if (!root) return;
     for (const it of items) it.el.classList.add('on');
     for (const it of items) {
       if (it.el.offsetWidth) it.w = it.el.offsetWidth;
@@ -69,6 +71,8 @@ export function createVillageLabels({ list, container }) {
       it.el.classList.remove('on');
     }
   }
+  measure();
+  window.addEventListener('resize', measure);
 
   const _p = new THREE.Vector3();
   const _cam = new THREE.Vector3();
@@ -228,17 +232,5 @@ export function createVillageLabels({ list, container }) {
     return best;
   }
 
-  // Beacon spots on screen, for the ?stats check in a live browser.
-  function spots() {
-    return items.map((it) => ({
-      id: it.tribe.state.id,
-      name: it.tribe.state.name,
-      x: Math.round(it.x),
-      y: Math.round(it.y),
-      on: it.on,
-      far: it.far,
-    }));
-  }
-
-  return { update, hitTest, spots };
+  return { update, hitTest };
 }
