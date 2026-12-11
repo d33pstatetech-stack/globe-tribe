@@ -132,14 +132,38 @@ export function createHud({ tribes, weather, people }) {
   // The rows are only hidden, not removed, so the rail still scrolls and the
   // panel opens at the same place. The button says what it does.
   const panelToggle = document.getElementById('panelToggle');
+  // On a short screen the sheet starts at about one row. A tap on More lifts
+  // it, so the rows are readable without covering the top half of the planet.
+  const panelMore = document.getElementById('panelMore');
+
+  function paintMore() {
+    if (!panelMore) return;
+    const raised = playerPanel.classList.contains('raised');
+    const label = raised ? 'Show less of the tribe panel' : 'Show more of the tribe panel';
+    panelMore.textContent = raised ? 'Less' : 'More';
+    panelMore.setAttribute('aria-expanded', String(raised));
+    panelMore.setAttribute('aria-label', label);
+    panelMore.title = label;
+  }
+
   if (playerPanel && panelBody && panelToggle) {
     panelToggle.addEventListener('click', () => {
       const collapsed = !playerPanel.classList.contains('collapsed');
       playerPanel.classList.toggle('collapsed', collapsed);
+      // The bar has one button, so the sheet opens at its first height again.
+      if (collapsed) playerPanel.classList.remove('raised');
+      paintMore();
       panelToggle.setAttribute('aria-expanded', String(!collapsed));
       const label = collapsed ? 'Show the tribe panel' : 'Hide the tribe panel';
       panelToggle.setAttribute('aria-label', label);
       panelToggle.title = label;
+    });
+  }
+
+  if (playerPanel && panelMore) {
+    panelMore.addEventListener('click', () => {
+      playerPanel.classList.toggle('raised');
+      paintMore();
     });
   }
 

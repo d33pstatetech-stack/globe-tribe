@@ -47,7 +47,7 @@
     }
     /* The rows scroll, not the card: the collapse button stays in reach. */
     #panelBody {
-      flex: 1 1 auto; min-height: 0; overflow-y: auto;
+      flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
       scrollbar-width: thin; scrollbar-color: rgba(160,195,255,0.3) transparent;
     }
     #panelBody::-webkit-scrollbar { width: 6px; }
@@ -68,6 +68,9 @@
     #panelToggle:hover { background: rgba(160, 195, 255, 0.22); }
     #panelToggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     #panelToggle::before { content: '\203A'; display: block; line-height: 1; }
+    /* The short-screen sheet opens taller on a tap. Other screens have room
+       for every row, so the button stays hidden there. */
+    #panelMore { display: none; }
 
     /* Collapsed: a thin rail. The rows stay laid out and the rail keeps its
        scroll, so a swipe there still moves the panel and the place is kept
@@ -93,7 +96,7 @@
     #tech { margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 8px; }
     #tech .row {
       display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
-      width: 100%; padding: 4px 8px; margin: 1px -4px; width: calc(100% + 8px);
+      width: 100%; padding: 4px 8px; margin: 1px 0;
       border: 1px solid transparent; border-radius: 8px;
       background: transparent; border-left: 3px solid transparent;
       font: inherit; text-align: left; color: var(--text);
@@ -240,6 +243,26 @@
     @media (max-height: 520px) {
       #panel { max-height: 24dvh; padding: 10px 12px; }
       #panelHead { margin-bottom: 2px; }
+      /* One clipped row is not enough to read. A tap on More lifts the sheet to
+         just under the middle line, so the top half of the screen keeps the
+         planet. */
+      #panel.raised { max-height: 48dvh; }
+      #panelMore {
+        position: relative; display: block; margin-right: auto; padding: 2px;
+        font: inherit; font-size: 11px; letter-spacing: 0.04em;
+        color: var(--muted); background: none; border: 0; cursor: pointer;
+      }
+      /* The label is small. The tap area around it grows to 44 px, so a thumb
+         finds it. It grows outside the button box, so the sheet keeps its
+         height and the rows keep their room. */
+      #panelMore::after {
+        content: ''; position: absolute; top: 50%; left: 50%;
+        width: 44px; height: 44px; transform: translate(-50%, -50%);
+      }
+      #panelMore:hover { color: #fff; }
+      #panelMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      /* The collapsed bar keeps the one toggle button. */
+      #panel.collapsed #panelMore { display: none; }
       #panel h2 { margin-bottom: 5px; }
       #panelBody { line-height: 1.35; }
       /* The hint text and the thunder button share one row, so the card takes
@@ -264,6 +287,8 @@
 
   <div id="panel" class="glass">
     <div id="panelHead">
+      <button id="panelMore" type="button" aria-expanded="false"
+              aria-label="Show more of the tribe panel" title="Show more of the tribe panel">More</button>
       <button id="panelToggle" type="button" aria-expanded="true" aria-controls="panelBody"
               aria-label="Hide the tribe panel" title="Hide the tribe panel"></button>
     </div>
