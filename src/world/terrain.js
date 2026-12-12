@@ -215,10 +215,45 @@ export function createTerrain(scene) {
     return -1;
   }
 
+  // Nearest dry land to a direction, for a tap on open sea from orbit. It
+  // marches from each island's centre out along the line to the tap and keeps
+  // the first point above the water, so the answer is the shore closest to the
+  // tap. Without it a sea landing would drop the camera on flat water with
+  // nothing in view. Returns a shared vector, or null if no coast is found.
+  const _coastAxis = new THREE.Vector3();
+  const _coastProbe = new THREE.Vector3();
+  const _coastBest = new THREE.Vector3();
+  const _coastOut = new THREE.Vector3();
+  function nearestLand(dir) {
+    let bestGap = Infinity;
+    let found = false;
+    for (const is of ALL_ISLANDS) {
+      const ang = Math.acos(Math.max(-1, Math.min(1, is.c.dot(dir))));
+      if (ang < 0.01) continue;
+      _coastAxis.crossVectors(is.c, dir);
+      if (_coastAxis.lengthSq() < 1e-12) continue;
+      _coastAxis.normalize();
+      for (let t = ang - 0.01; t > 0; t -= 0.02) {
+        _coastProbe.copy(is.c).applyAxisAngle(_coastAxis, t);
+        if (sampleElevation(_coastProbe.x, _coastProbe.y, _coastProbe.z) > LAND_THRESHOLD) {
+          const gap = ang - t;
+          if (gap < bestGap) {
+            bestGap = gap;
+            _coastBest.copy(_coastProbe);
+            found = true;
+          }
+          break;
+        }
+      }
+    }
+    return found ? _coastOut.copy(_coastBest) : null;
+  }
+
   return {
     globe,
     globeMat: mat,
     maxRadius,
+    nearestLand,
     largeIslands: LARGE_ISLANDS,
     smallIslands: SMALL_ISLANDS,
     sampleElevation,

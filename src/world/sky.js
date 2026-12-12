@@ -218,44 +218,64 @@ export function createSky(scene, maxRadius, focusDir) {
   atmosphere.frustumCulled = false;
   scene.add(atmosphere);
 
-  // ---- Scattering haze shell: only visible once pulled back to orbit ----
-  const hazeMat = new THREE.ShaderMaterial({
+  // ---- Scattering halo: only visible once pulled back toward orbit ----
+  // The old shell shaded a bright rim at its own silhouette, which drew a hard
+  // blue ring around the planet. This one fades out with the distance from the
+  // planet's centre to the line of sight, so the glow has no edge and reads as
+  // air rather than a sprite. It is drawn on the far side of the shell, where
+  // the planet does not cover it, so the disc keeps its own colours.
+  const haloMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    side: THREE.FrontSide,
+    side: THREE.BackSide,
     uniforms: {
       uColor: { value: new THREE.Color(0x9fc4ff) },
       uOpacity: { value: 0 },
+      uPlanetR: { value: maxRadius },
+      uShellR: { value: maxRadius * 1.24 },
     },
     vertexShader: /* glsl */`
-      varying vec3 vNormal;
-      varying vec3 vViewDir;
+      varying vec3 vWorld;
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        vNormal = normalize(mat3(modelMatrix) * normal);
-        vViewDir = normalize(cameraPosition - worldPos.xyz);
+        vWorld = worldPos.xyz;
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }`,
     fragmentShader: /* glsl */`
       uniform vec3 uColor;
       uniform float uOpacity;
-      varying vec3 vNormal;
-      varying vec3 vViewDir;
+      uniform float uPlanetR;
+      uniform float uShellR;
+      varying vec3 vWorld;
       void main() {
-        float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 2.4);
-        // Limb glow plus a faint veil across the disc so the unlit side keeps
-        // a hint of haze rather than going flat black.
-        gl_FragColor = vec4(uColor, 1.0) * (rim * uOpacity + uOpacity * 0.22);
+        // How far the view ray passes from the planet's centre: the planet
+        // radius at the rim, the shell radius where the glow ends.
+        vec3 ray = normalize(vWorld - cameraPosition);
+        float t = max(0.0, dot(-cameraPosition, ray));
+        float b = length(cameraPosition + ray * t);
+        float outside = 1.0 - smoothstep(uPlanetR, uShellR, b);
+        // Squared falloff keeps the brightest air at the limb and lets the
+        // outside fade to nothing.
+        float glow = outside * outside;
+        // A narrow brighter band just above the ground, where the air is
+        // thickest. Kept thin and faint: a wide band reads as a drawn hoop.
+        float band = smoothstep(uPlanetR * 0.985, uPlanetR * 1.01, b)
+          * (1.0 - smoothstep(uPlanetR * 1.05, uPlanetR * 1.14, b));
+        gl_FragColor = vec4(uColor, 1.0) * (glow * uOpacity + band * uOpacity * 0.4);
       }`,
   });
-  const haze = new THREE.Mesh(new THREE.SphereGeometry(maxRadius * 1.22, 64, 40), hazeMat);
-  haze.renderOrder = 4;
-  haze.frustumCulled = false;
-  scene.add(haze);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(maxRadius * 1.24, 64, 40), haloMat);
+  halo.renderOrder = 4;
+  halo.frustumCulled = false;
+  scene.add(halo);
   const _hazeCol = new THREE.Color();
   const HAZE_BLUE = new THREE.Color(0x8fbcff);
   const WHITE = new THREE.Color(0xffffff);
+  const smooth01 = (x) => {
+    const t = x < 0 ? 0 : x > 1 ? 1 : x;
+    return t * t * (3 - 2 * t);
+  };
 
   // Flash envelope: full on the first frame that draws a new flash, then fading
   // over FLASH_TIME of real frame time. A slow frame runs several sim steps
@@ -311,19 +331,25 @@ export function createSky(scene, maxRadius, focusDir) {
     // blend it as an over-bright source. The flash light comes from the
     // whitened veil colour, the additive haze over the disc and the cloud-top
     // strike glow, so clamping costs brightness but keeps blending honest.
-    cloudHighMat.opacity = Math.min(1, spaceT * (0.45 + w.cloudOp * 0.5 + flashAmt * 0.5));
+    // The veil stays below full white, so the land and the sea still read
+    // through the cloud cover instead of the planet turning into a pale ball.
+    cloudHighMat.opacity = Math.min(0.65, spaceT * (0.3 + w.cloudOp * 0.4 + flashAmt * 0.45));
     cloudHighMat.color.copy(w.cloudCol).lerp(WHITE, flashAmt * 0.85);
     cloudsHigh.visible = cloudHighMat.opacity > 0.005;
     _hazeCol.copy(w.cloudCol).lerp(HAZE_BLUE, 0.6);
-    hazeMat.uniforms.uColor.value.copy(_hazeCol).lerp(WHITE, flashAmt * 0.7);
-    hazeMat.uniforms.uOpacity.value = spaceT * (0.3 + w.cloudOp * 0.7 + flashAmt * 0.6);
-    haze.visible = hazeMat.uniforms.uOpacity.value > 0.002;
+    haloMat.uniforms.uColor.value.copy(_hazeCol).lerp(WHITE, flashAmt * 0.7);
+    haloMat.uniforms.uOpacity.value = Math.min(0.75, spaceT * (0.22 + w.cloudOp * 0.22 + flashAmt * 0.35));
+    halo.visible = haloMat.uniforms.uOpacity.value > 0.002;
 
     clouds.rotation.y += dt * (0.004 + w.wind * 0.008);
     cloudsHigh.rotation.y -= dt * (0.006 + w.wind * 0.004);
     starPoints.rotation.y += dt * 0.0015;
     starMat.uniforms.uTime.value = time;
-    atmosphereMat.uniforms.uIntensity.value = 0.12 + w.sunInt * 0.13 + spaceT * 0.22;
+    // The near-view rim is a ring in its own right; let it go by the halfway
+    // pull-back, where the soft halo is bright enough to carry the atmosphere.
+    const rimFade = 1 - smooth01((spaceT - 0.08) / 0.34);
+    atmosphereMat.uniforms.uIntensity.value = (0.12 + w.sunInt * 0.13) * rimFade;
+    atmosphere.visible = rimFade > 0.01;
   }
 
   return { sun, starMat, update };

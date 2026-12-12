@@ -34,10 +34,11 @@ export function createLightning(scene, maxRadius) {
   geo.setAttribute('position', attr);
   geo.setDrawRange(0, 0);
 
-  const bolts = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+  const boltMat = new THREE.LineBasicMaterial({
     color: 0xd8e6ff, transparent: true, opacity: 0.9,
     depthWrite: false, blending: THREE.AdditiveBlending,
-  }));
+  });
+  const bolts = new THREE.LineSegments(geo, boltMat);
   bolts.frustumCulled = false;
   bolts.renderOrder = 6;
   scene.add(bolts);
@@ -83,6 +84,11 @@ export function createLightning(scene, maxRadius) {
   // to stand out of the haze.
   function update(strikes, spaceT = 0, cloudCol = null) {
     const flashGain = cloudCol ? orbitalFlashGain(cloudCol) : 1;
+    // Up close the jagged bolt is the strike. From orbit it is hidden by the
+    // cloud deck, and a thin line over the disc reads as a scratch, so it fades
+    // away and the cloud-top glow and the lit veil carry the flash instead.
+    boltMat.opacity = 0.9 * (1 - Math.min(1, spaceT * 1.6));
+    bolts.visible = boltMat.opacity > 0.02;
     let v = 0;
     const count = Math.min(strikes.length, STRIKES);
     for (let k = 0; k < count; k++) {

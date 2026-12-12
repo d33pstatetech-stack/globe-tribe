@@ -243,8 +243,10 @@ canvas.addEventListener('pointerup', (e) => {
   const n = hits[0].point.clone().normalize();
   const isLand = terrain.sampleElevation(n.x, n.y, n.z) > LAND_THRESHOLD;
   // From orbit, clicking anywhere on the planet flies the camera down there;
-  // on land it also sends the tribe to search that spot.
-  if (spaceT > 0) director.flyTo(n, GROUND_DIST);
+  // on land it also sends the tribe to search that spot. Flat water has no
+  // landmark at ground level, so a sea tap comes down on the nearest shore of
+  // that part of the planet instead of staring at an empty blue screen.
+  if (spaceT > 0) director.flyTo(isLand ? n : (terrain.nearestLand(n) || n), GROUND_DIST);
   if (!isLand) return;
   // The tribe only walks its own island; land elsewhere is a camera target only.
   if (!playerTribe.ownsIsland(n)) {
@@ -317,10 +319,12 @@ renderer.setAnimationLoop(() => {
   thunder.update(weather.state.lightning, camera.position, spaceT);
   paintSoundHint();
 
-  // Rain streaks read as a shell of specks from orbit, so fade them out with
-  // distance; lightning still flashes through the cloud cover up there. The
-  // sim smooths state.rainOpacity, so this fades with the rest of the weather.
-  const rainOpacity = weather.state.rainOpacity * (1 - spaceT);
+  // Rain streaks are drops in a shell around the planet, so from orbit they
+  // read as specks of noise on the sky. Fade them out fast with distance, so
+  // none survive past the halfway pull-back; lightning still flashes through
+  // the cloud cover up there. The sim smooths state.rainOpacity, so this fades
+  // with the rest of the weather.
+  const rainOpacity = weather.state.rainOpacity * Math.max(0, 1 - spaceT * 2.2);
   weather.rain.visible = rainOpacity > 0.01;
   weather.rain.material.opacity = rainOpacity;
   nature.update(time, weather.state.wind);
@@ -351,6 +355,8 @@ renderer.setAnimationLoop(() => {
       get dist() { return camera.position.length(); },
       get spaceT() { return spaceT; },
       get spaceDist() { return SPACE_DIST; },
+      // Camera direction, for the orbit checks: it turns with the slow spin.
+      get camDir() { return [+camera.position.x.toFixed(4), +camera.position.y.toFixed(4), +camera.position.z.toFixed(4)]; },
       get planetPx() { return (terrain.maxRadius / (camera.position.length() * Math.tan((camera.fov * Math.PI) / 360))) * (window.innerHeight / 2); },
       get level() { return quality.level; },
       get dpr() { return renderer.getPixelRatio(); },
