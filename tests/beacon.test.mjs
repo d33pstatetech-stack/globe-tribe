@@ -35,7 +35,7 @@ out.facing = tribes.list.map((t, i) => ({ name: t.state.name, dot: +t.state.sear
 
 const colors = out.orbit.map((s) => s.color);
 out.colors = colors;
-if (ids.length !== 4) out.errors.push('expected 4 beacons, got ' + ids.length);
+if (ids.length !== 3) out.errors.push('expected 3 beacons, got ' + ids.length);
 if (out.ground.some((s) => s.visible)) out.errors.push('beacon visible at ground level');
 if (!out.orbit.every((s) => s.visible)) out.errors.push('a tribe has no marker at orbit');
 const near = out.orbit.filter((s, i) => out.facing[i].dot > 0.5);
@@ -44,7 +44,7 @@ if (!near.every((s) => s.opacity > 0.7)) out.errors.push('near markers too faint
 if (far.some((s) => s.opacity < 0.3)) out.errors.push('far markers too faint to see: ' + far.map((s) => s.opacity));
 if (near[0] && far[0] && !(near[0].opacity > far[0].opacity)) out.errors.push('far marker as strong as near marker');
 
-if (new Set(colors).size !== 4) out.errors.push('beacon colours repeat: ' + colors);
+if (new Set(colors).size !== 3) out.errors.push('beacon colours repeat: ' + colors);
 // screen size at 24 units, 45 deg fov, 586 px tall
 out.screenPx = Math.round(586 * (out.orbit[0].scale / 24) / (2 * Math.tan((45 / 2) * Math.PI / 180)));
 if (out.screenPx < 8) out.errors.push('beacon is too small on screen: ' + out.screenPx + ' px');

@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { rand, randRange } from '../core/rng.js';
 import { TECHS, createTribe } from './tribe.js';
 
-// Four large land masses, four tribes, four gods. The player is the god of
+// Four large land masses, three tribes, three gods. The player is the god of
 // tribe 0; the other gods are run here (NPC), and they push their tribes toward
-// trade or war on their own. The model follows Populous: belief earns mana, the
-// god spends that mana on powers, and the god's stance bends the tribe.
+// trade or war on their own. The fourth island stays wild. Each tribe also has
+// its own look (head shape and skin tone, see sim/people.js). The model follows
+// Populous: belief earns mana, the god spends that mana on powers, and the
+// god's stance bends the tribe.
 //
 //   mana   -- grows with believers and structures, pays for powers
 //   powers -- Bless (own tribe) and Quake (a rival), the two Populous basics
@@ -14,14 +16,14 @@ const START_PEOPLE = 20;
 const DIPLO_EVERY = 6;   // seconds between trade/war checks
 const MANA_CAP = 100;
 
-// Colours are far apart on purpose, so four tribes read as four colours on the
-// globe. One hex per tribe: the beacon uses it, and the clothes hue is read
-// from it, so a tribe's colour lives in one place.
+// Colours are far apart on purpose, so three tribes read as three colours on
+// the globe. One hex per tribe: the beacon uses it, and the clothes hue is read
+// from it, so a tribe's colour lives in one place. The order of this list sets
+// the tribe ids, and the looks in sim/people.js follow the same order.
 export const TRIBE_DEFS = [
   { name: 'Ashari', god: 'Ember', color: 0xff7040, aggression: 0.25 },
   { name: 'Keltoi', god: 'Tide', color: 0x4aa8ff, aggression: 0.55 },
   { name: 'Norvin', god: 'Stone', color: 0xffd24a, aggression: 0.7 },
-  { name: 'Sunda', god: 'Gale', color: 0xc17bff, aggression: 0.15 },
 ];
 
 export const PLAYER_TRIBE = 0;
@@ -339,10 +341,20 @@ export function createTribes({ people, terrain, structures, onUnlock }) {
 
   function restore(saved) {
     if (!saved || !Array.isArray(saved.tribes)) return;
+    // A save from the four-tribe build holds a 4x4 table. Read it by its own
+    // side length, so the three remaining tribes keep their real relations
+    // instead of picking up cells from the wrong pairs.
     if (Array.isArray(saved.relations)) {
-      for (let k = 0; k < relations.length; k++) {
-        const v = saved.relations[k];
-        if (Number.isFinite(v)) relations[k] = Math.max(-1, Math.min(1, v));
+      const sides = Math.round(Math.sqrt(saved.relations.length));
+      if (sides >= count && sides * sides === saved.relations.length) {
+        for (let a = 0; a < count; a++) {
+          for (let b = 0; b < count; b++) {
+            const v = saved.relations[a * sides + b];
+            if (Number.isFinite(v)) {
+              relations[a * count + b] = Math.max(-1, Math.min(1, v));
+            }
+          }
+        }
       }
     }
     const wanted = [];

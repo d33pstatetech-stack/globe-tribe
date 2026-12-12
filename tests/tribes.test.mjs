@@ -6,7 +6,7 @@ plainPage();
 
 const { createTerrain } = await import('../src/world/terrain.js');
 const { createStructures } = await import('../src/world/structures.js');
-const { createPeople } = await import('../src/sim/people.js');
+const { createPeople, TRIBE_LOOKS } = await import('../src/sim/people.js');
 const { createTribes } = await import('../src/sim/tribes.js');
 
 const scene = new THREE.Scene();
@@ -23,11 +23,33 @@ const step = (sec) => { for (let i = 0; i < Math.round(sec * 60); i++) { people.
 out.tribeCount = tribes.list.length;
 out.startCounts = tribes.list.map((t) => people.countOf(t.state.id));
 out.gods = tribes.list.map((t) => t.state.god);
+out.looks = {
+  count: TRIBE_LOOKS.length,
+  skins: TRIBE_LOOKS.map((l) => l.skin.toString(16)),
+  heads: TRIBE_LOOKS.map((l) => l.head().type),
+};
 out.stances = tribes.list.map((t) => t.state.stance);
-ok(out.tribeCount === Math.min(4, terrain.largeIslands.length), 'one tribe per large land mass');
+ok(out.tribeCount === 3 && out.tribeCount <= terrain.largeIslands.length, 'three tribes, one land mass each');
 ok(out.startCounts.every((n) => n === 20), 'each tribe starts with 20: ' + out.startCounts);
-ok(people.count === 80, 'people total 80: ' + people.count);
-ok(new Set(out.gods).size === 4, 'each tribe has its own god');
+ok(people.count === 60, 'people total 60: ' + people.count);
+ok(new Set(out.gods).size === 3, 'each tribe has its own god');
+ok(out.looks.count === tribes.list.length, 'one look row per tribe: ' + out.looks.count);
+ok(new Set(out.looks.heads).size === 3, 'each tribe has its own head shape: ' + out.looks.heads.join(', '));
+ok(new Set(out.looks.skins).size === 3, 'each tribe has its own skin tone: ' + out.looks.skins.join(', '));
+ok(out.looks.heads.join() === 'SphereGeometry,ConeGeometry,BoxGeometry', 'heads go round, pyramid, square: ' + out.looks.heads.join(', '));
+ok(out.looks.skins.join() === 'f3d9c6,f2c53d,8a5a34', 'skins go pale, yellow, brown: ' + out.looks.skins.join(', '));
+
+// The table must reach the drawn people: one head mesh per tribe, each holding
+// only that tribe's heads in one skin colour.
+people.render(1);
+const heads = scene.children.filter((c) => c.isInstancedMesh && c.name === 'head');
+const slotColor = (m, slot) => Array.from(m.instanceColor.array.slice(slot * 3, slot * 3 + 3))
+  .map((v) => +v.toFixed(4)).join();
+out.headDraw = heads.map((m) => ({ type: m.geometry.type, count: m.count, skin: slotColor(m, 0) }));
+ok(heads.length === 3, 'one head mesh per tribe');
+ok(heads.every((m, i) => m.count === people.countOf(i)), 'each head mesh draws the people of its tribe: ' + out.headDraw.map((h) => h.count).join(', '));
+ok(heads.every((m) => m.count > 1 && slotColor(m, 0) === slotColor(m, m.count - 1)), 'each head mesh holds one skin colour: ' + out.headDraw.map((h) => h.skin).join(' | '));
+ok(new Set(heads.map((m) => slotColor(m, 0))).size === 3, 'the three head skins differ');
 const spots = tribes.list.map((t) => t.state.searchSpot);
 let minDot = 1;
 for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) minDot = Math.min(minDot, spots[i].dot(spots[j]));
@@ -80,7 +102,7 @@ ok(tribes.list.some((t) => t.state.lastEvent.includes('Raided')) || out.war.play
 
 const snap = tribes.capture();
 out.snapshot = { tribes: snap.tribes.length, relations: snap.relations.length, people: snap.tribes.map((t) => t.people) };
-ok(snap.tribes.length === 4 && snap.relations.length === 16, 'snapshot holds all tribes');
+ok(snap.tribes.length === 3 && snap.relations.length === 9, 'snapshot holds all tribes');
 for (const t of tribes.list) { t.state.food = 0; t.state.wood = 0; t.state.rock = 0; t.state.metal = 0; t.state.mana = 0; t.state.stance = 0; }
 people.removeFrom(0, people.countOf(0));
 people.removeFrom(1, people.countOf(1));
@@ -91,6 +113,18 @@ ok(back.every((b, i) => b.food === Math.round(snap.tribes[i].food)), 'food comes
 ok(back.every((b, i) => b.people === snap.tribes[i].people), 'people come back: ' + back.map((b) => b.people));
 ok(back.every((b, i) => b.mana === Math.round(snap.tribes[i].mana)), 'mana comes back');
 ok(back.every((b, i) => b.stance === snap.tribes[i].stance), 'stance comes back');
+
+// A save from the four-tribe build holds a 4x4 relations table. The three
+// remaining tribes must keep their own values, not cells from other pairs.
+const four = { tribes: snap.tribes, relations: new Array(16).fill(0) };
+four.relations[1 * 4 + 2] = -0.9;
+four.relations[2 * 4 + 1] = -0.9;
+four.relations[0 * 4 + 3] = 0.8;
+tribes.restore(four);
+out.oldSave = { keltoiNorvin: +tribes.relation(1, 2).toFixed(2), ashariKeltoi: +tribes.relation(0, 1).toFixed(2) };
+const near = (a, b) => Math.abs(a - b) < 1e-5; // the table is float32
+ok(near(tribes.relation(1, 2), -0.9) && near(tribes.relation(2, 1), -0.9), 'a four-tribe save keeps its relations on the right pairs');
+ok(near(tribes.relation(0, 1), 0), 'a four-tribe save does not shift a relation onto another pair');
 
 const mark = unlocks.length;
 const techSnap = tribes.capture();

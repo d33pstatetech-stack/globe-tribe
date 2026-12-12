@@ -92,7 +92,7 @@ const playerTribe = tribes.player;
 // Lines between villages, drawn while the tribes trade or raid each other.
 const links = createLinks(scene);
 structures.setSearchMarker(playerTribe.state.searchSpot);
-// One coloured beacon per tribe, so all four villages show from orbit. The
+// One coloured beacon per tribe, so all three villages show from orbit. The
 // first one belongs to the player and follows the search marker.
 for (const t of tribes.list) structures.addVillageBeacon(t.state.searchSpot, t.state.color);
 // Village names beside those beacons, and the screen spots a tap needs.
@@ -362,6 +362,7 @@ renderer.setAnimationLoop(() => {
       get dpr() { return renderer.getPixelRatio(); },
       get calls() { return renderer.info.render.calls; },
       get tris() { return renderer.info.render.triangles; },
+      get geometries() { return renderer.info.memory.geometries; },
       get links() { return tribes.links.map((l) => l.kind); },
     };
   }

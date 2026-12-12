@@ -2,7 +2,7 @@
 
 A browser-based tribal god-simulator set on a small floating globe.
 
-A condensed world of four large islands and a scattering of small ones floats in space. Each large land mass is home to its own tribe, and each tribe has its own god. You are the god of one tribe — you don't control the people, you guide them. Click the ground to point your tribe at a place worth searching, and they'll drift toward it and gather what they find. Your tribe researches a small tech tree on its own; click a tech to steer what they work on next. Unlocked tech shows up in the world as tools, huts, and boats.
+A condensed world of four large islands and a scattering of small ones floats in space. Three large land masses are each home to a tribe, and each tribe has its own god. The three tribes look apart: tribe 1 has round heads and pale skin, tribe 2 has pyramid heads and yellow skin, tribe 3 has square heads and brown skin. You are the god of one tribe — you don't control the people, you guide them. Click the ground to point your tribe at a place worth searching, and they'll drift toward it and gather what they find. Your tribe researches a small tech tree on its own; click a tech to steer what they work on next. Unlocked tech shows up in the world as tools, huts, and boats.
 
 The other tribes have NPC gods. All gods earn mana from their believers, spend it on powers, and set their tribe's aim: warlike, balanced, or trade first. A warlike tribe raids its least-friendly neighbour; two trade-first tribes grow friendly and swap goods. You can bless your own tribe, quake a rival, and switch your tribe's aim at any time.
 
@@ -30,7 +30,7 @@ Each file boots part of the real game and prints PASS or FAIL. They cover the fu
 ## What's in the world
 
 - Full-sphere procedural terrain (value noise + fbm, with a warped coastline) holding 4 large islands, ~18 small islands, and ocean that shades with depth. Slope-based rock, highland snowfall, and polar sea ice are baked into the vertex colours; ocean glints in the sun while land stays matte.
-- Instanced pine and broadleaf forests, grass tufts, and rocks — plus several tribes who start as small bands on their own island and wander on their own. Clothes colour marks each tribe.
+- Instanced pine and broadleaf forests, grass tufts, and rocks — plus three tribes who start as small bands on their own island and wander on their own. Clothes colour and a head shape mark each tribe.
 - Resources: wood, rock, and metal. Bare hands gather slowly; woodworking, stone tools, and metal tools make it much faster.
 - A small tech tree that progresses by itself once resources are banked, and can be steered by clicking a tech in the panel. Ready techs are highlighted in the panel.
 - Tech made visible: stone and metal tools appear in the tribe's hands, wooden then stone then metal structures rise at the gather site, and sailing boats appear on the water.
@@ -39,7 +39,7 @@ Each file boots part of the real game and prints PASS or FAIL. They cover the fu
 - Trade and war between tribes: a pair of trade-first tribes becomes friendly and trades food, wood and rock; a warlike tribe raids its least-friendly rival and takes people. Relations are shown per tribe in the panel, and from the orbit view a faint line joins two villages while they trade, with a hotter, thicker link while one raids the other.
 - Population grows when food is plentiful and shrinks when it runs out.
 - Autosave: the seed, season and weather, every tribe's resources, tech, people, stance and mana, the relations, and the camera position are kept in localStorage. A reload continues the same world.
-- Drag to rotate the globe, scroll or pinch to zoom, click land to send the tribe there. Zoomed out, each village shows its name beside its beacon; a village on the far side keeps a faded name just outside the planet's edge, so all four read at a glance. Click a rival's name to fly to that village and open its figures.
+- Drag to rotate the globe, scroll or pinch to zoom, click land to send the tribe there. Zoomed out, each village shows its name beside its beacon; a village on the far side keeps a faded name just outside the planet's edge, so all three read at a glance. Click a rival's name to fly to that village and open its figures.
 
 ## Rendering & performance
 
@@ -60,7 +60,7 @@ The game is plain ES modules (no build step), split by system so each can grow i
 - `src/ui/` — HUD built once and updated in place.
 - `AGENTS.md` pins the engine version (three@0.180.0, WebGL2, no build step) and architecture rules for future development.
 
-Measured in a headless browser: **47 draw calls, ~202k triangles, 27 geometries** for the whole scene including the shadow pass.
+Measured in a headless browser at 1400×900: **~201k triangles, ~22 geometries, and 21-48 draw calls** — the low end is the adaptive quality step that drops the shadow pass, the high end keeps it.
 
 ## Files
 
@@ -69,7 +69,7 @@ Measured in a headless browser: **47 draw calls, ~202k triangles, 27 geometries*
 
 ## Not built yet
 
-- Per-tribe resource priorities, and more than four gods (small islands have no tribe yet).
+- Per-tribe resource priorities, and a tribe on every large island.
 - Fishing and farming as actions in the world rather than just resource multipliers.
 - Trade and war parties that walk or sail between tribes, rather than numbers changing in the panel.
 - Sound settings and mobile input tuning.

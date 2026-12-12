@@ -5,6 +5,17 @@ import { createSphericalGrid } from '../core/spatial.js';
 import { LAND_THRESHOLD, radiusForElev } from '../world/terrain.js';
 
 export const PEOPLE_CAPACITY = 220;
+
+// Each tribe looks apart: one head shape and one skin tone. The tribe id from
+// the sim picks the row, so a tribe keeps its look on spawn, on growth and on a
+// reload from the save. Tribe 0 is the player. One head mesh is built from each
+// row, so a shape needs no name here and no name-to-index table anywhere. A
+// 4-sided cone reads as a triangle (pyramid) from the side.
+export const TRIBE_LOOKS = [
+  { skin: 0xf3d9c6, head: () => new THREE.SphereGeometry(0.0031, 10, 8) },      // pale, round
+  { skin: 0xf2c53d, head: () => new THREE.ConeGeometry(0.0035, 0.0066, 4) },    // yellow, pyramid
+  { skin: 0x8a5a34, head: () => new THREE.BoxGeometry(0.006, 0.0056, 0.0056) }, // brown, square
+];
 const PERSON_SCALE = new THREE.Vector3(1.25, 1.25, 1.25);
 const ZERO_SCALE = new THREE.Vector3(0, 0, 0);
 const GUIDE_INNER_DOT = Math.cos(0.14);
@@ -35,7 +46,6 @@ export function createPeople(scene, terrain) {
   const stoneToolMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.7 });
   const metalToolMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.35, metalness: 0.8 });
   const bodyGeo = new THREE.CapsuleGeometry(0.0032, 0.006, 3, 8);
-  const headGeo = new THREE.SphereGeometry(0.0031, 10, 8);
   const armGeo = new THREE.BoxGeometry(0.0018, 0.0075, 0.0018);
   armGeo.translate(0, -0.00375, 0); // pivot at shoulder
   const legGeo = new THREE.BoxGeometry(0.0022, 0.0075, 0.0022);
@@ -47,8 +57,9 @@ export function createPeople(scene, terrain) {
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
   const legMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
 
-  function makePart(geo, mat, castShadow) {
+  function makePart(geo, mat, castShadow, name = '') {
     const m = new THREE.InstancedMesh(geo, mat, CAP);
+    m.name = name;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.frustumCulled = false;
     m.count = 0;
@@ -57,16 +68,41 @@ export function createPeople(scene, terrain) {
     return m;
   }
   const bodyMesh = makePart(bodyGeo, bodyMat, true);
-  const headMesh = makePart(headGeo, headMat, true);
+  // One head mesh per look row, indexed by tribe id, so a tribe shows its own
+  // shape without a second mapping. Named for the scene graph and the tests.
+  const headMeshes = TRIBE_LOOKS.map((look) => makePart(look.head(), headMat, true, 'head'));
   const armMesh = makePart(armGeo, skinMat, false);
   const legMesh = makePart(legGeo, legMat, false);
   const toolMesh = makePart(toolGeo, stoneToolMat, false);
-  const partMeshes = [bodyMesh, headMesh, armMesh, legMesh];
+  // Instance-data groups: flatMeshes use the person index as their slot (heads
+  // pack by tribe instead), allMeshes re-upload each frame, clothMeshes take the
+  // two clothes colours, partMeshes are the meshes whose colour can change.
+  const partMeshes = [bodyMesh, ...headMeshes, armMesh, legMesh];
   const allMeshes = [...partMeshes, toolMesh];
+  const flatMeshes = [bodyMesh, armMesh, legMesh, toolMesh];
+  const clothMeshes = [bodyMesh, legMesh];
+  const headSlot = new Uint16Array(CAP);                 // person -> slot in its tribe's head mesh
+  const headCount = new Uint16Array(TRIBE_LOOKS.length); // people drawn per head mesh
   const _qSwing = new THREE.Quaternion();
 
   function markColorsDirty() {
     for (const m of partMeshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }
+
+  // Heads are one instanced mesh per tribe, so a tribe reads by silhouette as
+  // well as by colour. Slots pack tight per mesh; a spawn or a removal rebuilds
+  // them, which is cheap here and keeps heads at one draw call per tribe.
+  function assignHeads() {
+    headCount.fill(0);
+    for (let i = 0; i < count; i++) {
+      const tribe = tribeOf[i];
+      const slot = headCount[tribe]++;
+      headSlot[i] = slot;
+      T.col.setHex(TRIBE_LOOKS[tribe].skin);
+      headMeshes[tribe].setColorAt(slot, T.col);
+      armMesh.setColorAt(i, T.col);
+    }
+    markColorsDirty();
   }
 
   // tribeId groups people into tribes; hueBase gives each tribe its own
@@ -75,7 +111,9 @@ export function createPeople(scene, terrain) {
     if (count >= CAP) return -1;
     const i = count++;
     const i3 = i * 3;
-    tribeOf[i] = tribeId;
+    // Every tribe has a look row; a bad id falls back to the player's look
+    // rather than indexing past a head mesh.
+    tribeOf[i] = TRIBE_LOOKS[tribeId] ? tribeId : 0;
     pos[i3] = dir.x; pos[i3 + 1] = dir.y; pos[i3 + 2] = dir.z;
     prevPos[i3] = dir.x; prevPos[i3 + 1] = dir.y; prevPos[i3 + 2] = dir.z;
     randomTangent(dir, T.vel);
@@ -90,17 +128,14 @@ export function createPeople(scene, terrain) {
     const hue = hueBase + randRange(-0.015, 0.015), sat = randRange(0.6, 0.82), lit = randRange(0.38, 0.52);
     T.col.setHSL(hue, sat, lit);
     bodyMesh.setColorAt(i, T.col);
-    T.col.setHSL(randRange(0.05, 0.1), randRange(0.3, 0.55), randRange(0.35, 0.62));
-    headMesh.setColorAt(i, T.col);
-    armMesh.setColorAt(i, T.col);
     T.col.setHSL(hue, sat * 0.8, lit * 0.55);
     legMesh.setColorAt(i, T.col);
-    markColorsDirty();
+    assignHeads();
     return i;
   }
 
   function copyColors(from, to) {
-    for (const m of partMeshes) {
+    for (const m of clothMeshes) {
       m.getColorAt(from, T.col);
       m.setColorAt(to, T.col);
     }
@@ -124,6 +159,7 @@ export function createPeople(scene, terrain) {
       copyColors(last, index);
     }
     count--;
+    assignHeads();
   }
 
   function getPosition(i, out) {
@@ -256,7 +292,7 @@ export function createPeople(scene, terrain) {
       T.v3.copy(T.n).multiplyScalar(surfR + 0.0078 + bobY);
       bodyMesh.setMatrixAt(i, T.m1.compose(T.v3, T.q1, PERSON_SCALE));
       T.v3.copy(T.n).multiplyScalar(surfR + 0.0165 + bobY);
-      headMesh.setMatrixAt(i, T.m1.compose(T.v3, T.q1, PERSON_SCALE));
+      headMeshes[tribeOf[i]].setMatrixAt(headSlot[i], T.m1.compose(T.v3, T.q1, PERSON_SCALE));
 
       // swinging limbs (legs opposite, arms counter-swing like a walk cycle)
       partMatrix(legMesh, i, 0.0094, -0.0023, swing * 0.55, bobY * 0.6, surfR);
@@ -278,10 +314,9 @@ export function createPeople(scene, terrain) {
         toolMesh.setMatrixAt(i, T.m1.compose(T.v3, T.q1, ZERO_SCALE));
       }
     }
-    for (const m of allMeshes) {
-      m.count = count;
-      m.instanceMatrix.needsUpdate = true;
-    }
+    for (const m of allMeshes) m.instanceMatrix.needsUpdate = true;
+    for (const m of flatMeshes) m.count = count;
+    for (let s = 0; s < headMeshes.length; s++) headMeshes[s].count = headCount[s];
   }
 
   function equipStoneTools() { toolsEquipped = true; toolMesh.material = stoneToolMat; }

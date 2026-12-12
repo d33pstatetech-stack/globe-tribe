@@ -39,7 +39,7 @@ for (let i = 0; i < tribes.list.length; i++) {
 }
 const hues = new Set(tribes.list.map((t) => new THREE.Color(t.state.color).getHSL({}).h.toFixed(2)));
 out.colours = [...hues];
-if (hues.size !== 4) out.errors.push('tribe colours are not distinct');
+if (hues.size !== 3) out.errors.push('tribe colours are not distinct');
 out.ok = out.errors.length === 0;
 console.log(JSON.stringify(out, null, 2));
 process.exit(out.ok ? 0 : 1);

@@ -80,8 +80,8 @@ out.savedCameraDist = saved ? +Math.hypot(...saved.camera).toFixed(2) : null;
 
 out.ok = errors.length === 0;
 if (phase === 'first') {
-  out.ok = out.ok && out.techRows === 11 && out.rivals.length === 3;
-  out.ok = out.ok && out.saveVersion === 2 && out.savedTribes === 4;
+  out.ok = out.ok && out.techRows === 11 && out.rivals.length === 2;
+  out.ok = out.ok && out.saveVersion === 2 && out.savedTribes === 3;
   out.ok = out.ok && Number(out.people) > 0;
 } else {
   out.ok = out.ok && out.people === String(saved.tribes[0].people);
