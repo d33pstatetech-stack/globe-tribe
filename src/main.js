@@ -169,7 +169,6 @@ function setSound(on, save) {
 soundBtn.addEventListener('click', () => {
   pendingOn = false;
   setSound(!isOn, true);
-  hideSoundHint();
 });
 
 try { pendingOn = localStorage.getItem(THUNDER_PREF) === 'on'; } catch { /* nothing saved */ }
@@ -187,29 +186,21 @@ if (pendingOn) {
   window.addEventListener('keydown', resume, true);
 }
 
-// ---------- First-run hint: point at the thunder button ----------
-// Many players never find the sound button. A short note sits beside it on the
-// first visit, then goes away for good: on the first click, or after a while.
-const SOUND_HINT_KEY = 'globeTribe.soundHintSeen';
-const SOUND_HINT_SECONDS = 15;
+// ---------- Thunder note: it follows the sky ----------
+// The note sits beside the sound button while the weather is wet, so a storm
+// that starts on its own still points at the thunder. It goes away when the
+// sun returns. The weather alone decides: the note stays while thunder is on,
+// because the sky is still stormy. Only a change of state touches the DOM, so
+// the note costs nothing on a dry frame.
 const soundHint = document.getElementById('soundHint');
-let soundHintTimer = 0;
+let soundHintShown = false;
 
-function hideSoundHint() {
-  if (soundHintTimer) {
-    clearTimeout(soundHintTimer);
-    soundHintTimer = 0;
-  }
-  if (soundHint) soundHint.hidden = true;
-  // Storage can be blocked (private mode); the note just shows again then.
-  try { localStorage.setItem(SOUND_HINT_KEY, 'on'); } catch { /* not saved */ }
-}
-
-let soundHintSeen = false;
-try { soundHintSeen = localStorage.getItem(SOUND_HINT_KEY) === 'on'; } catch { /* nothing saved */ }
-if (soundHint && !soundHintSeen && !pendingOn) {
-  soundHint.hidden = false;
-  soundHintTimer = setTimeout(hideSoundHint, SOUND_HINT_SECONDS * 1000);
+function paintSoundHint() {
+  if (!soundHint) return;
+  const wet = weather.state.state !== 'sunny';
+  if (wet === soundHintShown) return;
+  soundHintShown = wet;
+  soundHint.hidden = !wet;
 }
 
 const quality = createQualityManager({
@@ -324,6 +315,7 @@ renderer.setAnimationLoop(() => {
   // stand out of the haze.
   lightning.update(weather.state.lightning, spaceT, weather.state.cloudCol);
   thunder.update(weather.state.lightning, camera.position, spaceT);
+  paintSoundHint();
 
   // Rain streaks read as a shell of specks from orbit, so fade them out with
   // distance; lightning still flashes through the cloud cover up there. The
