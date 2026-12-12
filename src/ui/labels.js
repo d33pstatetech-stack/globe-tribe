@@ -61,15 +61,16 @@ export function createVillageLabels({ list, container }) {
 
   // The text never changes, but the font does: it is bigger on a phone. So the
   // size is measured again when the window size changes. Each label is shown
-  // for the measure and hidden again: a hidden div reports no size.
+  // for the measure and then put back the way it was: a hidden div reports no
+  // size, and update() only touches the class when a label's state changes.
   function measure() {
     if (!root) return;
     for (const it of items) it.el.classList.add('on');
     for (const it of items) {
       if (it.el.offsetWidth) it.w = it.el.offsetWidth;
       if (it.el.offsetHeight) it.h = it.el.offsetHeight;
-      it.el.classList.remove('on');
     }
+    for (const it of items) it.el.classList.toggle('on', it.on);
   }
   measure();
   window.addEventListener('resize', measure);

@@ -52,6 +52,14 @@ const lx = Number(sc[1]);
 const ly = Number(sc[2]);
 ok(lx >= 0 && lx <= W && ly >= 0 && ly <= H, 'the name lands inside the view: ' + lx + ',' + ly);
 
+// ---- a resize re-measures the font, but must not hide a name that is showing
+const shownBeforeResize = onNodes().length;
+window.dispatchEvent(new window.Event('resize'));
+labels.update(camera, 1, W, H);
+out.afterResize = { before: shownBeforeResize, after: onNodes().length };
+ok(shownBeforeResize > 0 && out.afterResize.after === shownBeforeResize,
+  'names stay on after a resize: ' + shownBeforeResize + ' -> ' + out.afterResize.after);
+
 // ---- a far-side name still reads, faded, and sits outside the planet's edge
 const camDir = camera.position.clone().normalize();
 const farId = tribes.list.findIndex((t) => t.state.searchSpot.dot(camDir) < 0);
